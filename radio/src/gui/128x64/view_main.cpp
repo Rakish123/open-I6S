@@ -274,7 +274,7 @@ void onMainViewMenu(const char *result)
   else if (result == STR_STATISTICS) {
     chainMenu(menuStatisticsView);
   }
-#if defined(PWR_BUTTON_SWITCH) && !defined(PWR_BUTTON_EMULATED)
+#if (defined(PWR_BUTTON_SWITCH) && !defined(PWR_BUTTON_EMULATED)) || defined(PCBI6S)
   else if (result == STR_SAVEALLDATA) {
     watchdogSuspend(200); // 2s
     saveAllData();
@@ -335,7 +335,7 @@ void menuMainView(event_t event)
       if (view_base == VIEW_CHAN_MONITOR) break;
 #endif
 
-#if defined(PWR_BUTTON_SWITCH) && !defined(PWR_BUTTON_EMULATED)
+#if (defined(PWR_BUTTON_SWITCH) && !defined(PWR_BUTTON_EMULATED)) || defined(PCBI6S)
       POPUP_MENU_START(onMainViewMenu, 3, STR_SAVEALLDATA, STR_RESET_SUBMENU, STR_STATISTICS);
 #else
       POPUP_MENU_START(onMainViewMenu, 2, STR_RESET_SUBMENU, STR_STATISTICS);
