@@ -34,7 +34,7 @@ jobs:
           mkdir -p /tmp/build && cd /tmp/build
           cmake \
             -DPCB=I6X -DI6S=YES \
-            -DHELI=NO -DDFPLAYER=NO -DPCBI6X_INAV=NO \
+            -DHELI=NO -DDFPLAYER=NO -DPCBI6X_INAV=YES \
             -DMULTIMODULE=NO -DCROSSFIRE=YES \
             -DGVARS=NO -DLUA=NO -DLUA_COMPILER=NO \
             -DDISABLE_COMPANION=YES \
