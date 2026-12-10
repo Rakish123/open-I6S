@@ -30,8 +30,14 @@
 #endif
 #define MODELNAME_X   (2*FW-2)
 #define MODELNAME_Y   (0)
-#define PHASE_X       (6*FW-2)
-#define PHASE_Y       (2*FH)
+#if defined(PCBI6S)
+  // i6s: top-right corner (free), so it does not collide with voltage / session timer
+  #define PHASE_X     (LCD_W-6*FW-1)
+  #define PHASE_Y     (0)
+#else
+  #define PHASE_X     (6*FW-2)
+  #define PHASE_Y     (2*FH)
+#endif
 #define PHASE_FLAGS   0
 #define VBATT_X       (6*FW-1)
 #define VBATT_Y       (2*FH)
