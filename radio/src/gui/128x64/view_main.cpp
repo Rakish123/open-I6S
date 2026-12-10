@@ -519,7 +519,11 @@ void menuMainView(event_t event)
 
     // Timer 1
 #if defined(PCBI6S)
-    drawTimerWithMode(123, 4, 0, RIGHT);   // i6s: small, top-right (flight mode name uses the clock row)
+    // i6s: small timer 1, top-right, value only (the mode label of drawTimerWithMode would overlap the model name)
+    if (g_model.timers[0].mode) {
+      int32_t t1 = timersStates[0].val;
+      drawTimer(123, 4, t1, RIGHT | (t1 < 0 ? (BLINK | INVERS) : 0));
+    }
 #else
     drawTimerWithMode(125, 2 * FH, 0, RIGHT | DBLSIZE);
 #endif
