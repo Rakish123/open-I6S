@@ -54,6 +54,9 @@ void backlightInit()
 void backlightEnable(uint8_t level)
 {
   BACKLIGHT_COUNTER_REGISTER = /*100 -*/ level;
+#if defined(PCBI6S)
+  BACKLIGHT_TIMER->CCMR2 = BACKLIGHT_CCMR2;       // back to PWM mode (see backlightDisable)
+#endif
   BACKLIGHT_TIMER->CR1 = TIM_CR1_CEN;
 
   // Standard backlight
@@ -69,7 +72,13 @@ void backlightEnable(uint8_t level)
 void backlightDisable()
 {
   BACKLIGHT_COUNTER_REGISTER = 100;
+#if defined(PCBI6S)
+  // i6s: force the output to its inactive (= off) level. Stopping the timer alone leaves the pin
+  // frozen wherever the PWM phase happened to be, which can leave a dim glow.
+  BACKLIGHT_TIMER->CCMR2 = TIM_CCMR2_OC4M_2;      // forced inactive
+#else
   BACKLIGHT_TIMER->CR1 &= ~TIM_CR1_CEN;          // solves very dim light with backlight off
+#endif
 
   // Standard backlight
 #if defined(BACKLIGHT_STD_GPIO_PIN)
