@@ -31,9 +31,9 @@
 #define MODELNAME_X   (2*FW-2)
 #define MODELNAME_Y   (0)
 #if defined(PCBI6S)
-  // i6s: top-right corner (free), so it does not collide with voltage / session timer
-  #define PHASE_X     (LCD_W-6*FW-1)
-  #define PHASE_Y     (0)
+  // i6s: to the right of the session clock (same row), clear of voltage / model name
+  #define PHASE_X     66
+  #define PHASE_Y     20
 #else
   #define PHASE_X     (6*FW-2)
   #define PHASE_Y     (2*FH)
@@ -506,12 +506,13 @@ void menuMainView(event_t event)
   }
 
   if (view_base != VIEW_CHAN_MONITOR) {
-    // Flight Mode Name
     uint8_t mode = mixerCurrentFlightMode;
-    lcdDrawSizedText(PHASE_X, PHASE_Y, g_model.flightModeData[mode].name, sizeof(g_model.flightModeData[mode].name), ZCHAR | PHASE_FLAGS);
 
     // Model Name
     putsModelName(MODELNAME_X, MODELNAME_Y, g_model.header.name, g_eeGeneral.currModel, BIGSIZE);
+
+    // Flight Mode Name (drawn after the model name, whose text box would otherwise clip it)
+    lcdDrawSizedText(PHASE_X, PHASE_Y, g_model.flightModeData[mode].name, sizeof(g_model.flightModeData[mode].name), ZCHAR | PHASE_FLAGS);
 
     // Main Voltage (or alarm if any)
     displayVoltageOrAlarm();
