@@ -70,6 +70,49 @@ defined in linker script */
 Reset_Handler:
   ldr   r0, =_estack
   mov   sp, r0          /* set stack pointer */
+#ifdef PCBI6S
+/* i6S: latch power (PB15) and switch the backlight on (PF3) as early as possible,
+   so a running firmware is visible even if a later init step fails */
+  ldr   r0, =0x40021014
+  ldr   r1, [r0]
+  ldr   r2, =0x00440000
+  orrs  r1, r2
+  str   r1, [r0]
+  ldr   r0, =0x48000400
+  ldr   r1, [r0]
+  ldr   r2, =0x40000000
+  orrs  r1, r2
+  str   r1, [r0]
+  ldr   r1, =0x00008000
+  str   r1, [r0, #0x18]
+  ldr   r0, =0x48001400
+  ldr   r1, [r0]
+  movs  r2, #0x40
+  orrs  r1, r2
+  str   r1, [r0]
+  movs  r1, #8
+  str   r1, [r0, #0x18]
+/* i6S: the USB pop-up item "Bootloader" leaves this magic in RAM and resets the chip;
+   jump into the chip's ROM bootloader (USB DFU) before anything else is initialised */
+  ldr   r0, =0x20003FF0
+  ldr   r1, [r0]
+  ldr   r2, =0xB007DF11
+  cmp   r1, r2
+  bne   NoRomBoot
+  movs  r1, #0
+  str   r1, [r0]
+  ldr   r0, =0x40021018      /* RCC->APB2ENR: SYSCFG clock */
+  movs  r1, #1
+  str   r1, [r0]
+  ldr   r0, =0x40010000      /* SYSCFG->CFGR1: MEM_MODE = system flash */
+  str   r1, [r0]
+  ldr   r0, =0x1FFFC800
+  ldr   r1, [r0]
+  mov   sp, r1
+  ldr   r1, [r0, #4]
+  bx    r1
+NoRomBoot:
+#endif
 
 /*Check if boot space corresponds to test memory*/
 
@@ -124,6 +167,17 @@ LoopFillZerobss:
 /* Call the clock system intitialization function.*/
     bl  SystemInit
 
+/* Run C++ static constructors (needed when built with clang) */
+  ldr r4, =__init_array_start
+  ldr r5, =__init_array_end
+InitArrayLoop:
+  cmp r4, r5
+  bcs InitArrayDone
+  ldr r0, [r4]
+  blx r0
+  adds r4, r4, #4
+  b InitArrayLoop
+InitArrayDone:
 /* Call the application's entry point.*/
   bl main
 

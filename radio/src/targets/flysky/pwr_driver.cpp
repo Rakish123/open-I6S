@@ -20,18 +20,38 @@
 
 #include "opentx.h"
 
+#if defined(PCBI6S)
+#define I6S_PWR_HOLD_PIN  GPIO_Pin_15  // PB15: high = keep the radio powered
+#define I6S_PWR_BTN_PIN   GPIO_Pin_14  // PB14: low  = power button pressed
+#endif
+
 void pwrInit() {
-  LL_GPIO_InitTypeDef GPIO_InitStruct; // = {0};
+  GPIO_InitTypeDef GPIO_InitStructure;
+#if defined(PCBI6S)
+  // Latch power first, before anything else can take long
+  GPIOB->BSRR = I6S_PWR_HOLD_PIN;
+  GPIO_InitStructure.GPIO_Pin = I6S_PWR_HOLD_PIN;
+  GPIO_InitStructure.GPIO_Mode = GPIO_Mode_OUT;
+  GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
+  GPIO_InitStructure.GPIO_OType = GPIO_OType_PP;
+  GPIO_InitStructure.GPIO_PuPd = GPIO_PuPd_NOPULL;
+  GPIO_Init(GPIOB, &GPIO_InitStructure);
+  GPIOB->BSRR = I6S_PWR_HOLD_PIN;
+
+  GPIO_InitStructure.GPIO_Pin = I6S_PWR_BTN_PIN;
+  GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IN;
+  GPIO_Init(GPIOB, &GPIO_InitStructure);
+#endif
 
   // Init EXT Module PWR
-  GPIO_InitStruct.Pin        = EXTMODULE_PWR_GPIO_PIN;
-  GPIO_InitStruct.Mode       = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Speed      = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.Pull       = LL_GPIO_PULL_UP;
-  LL_GPIO_Init(EXTMODULE_PWR_GPIO, &GPIO_InitStruct);
+  GPIO_InitStructure.GPIO_Pin = EXTMODULE_PWR_GPIO_PIN;
+  GPIO_InitStructure.GPIO_Mode = GPIO_Mode_OUT;
+  GPIO_InitStructure.GPIO_Speed = GPIO_Speed_2MHz;
+  GPIO_InitStructure.GPIO_OType = GPIO_OType_PP;
+  GPIO_InitStructure.GPIO_PuPd = GPIO_PuPd_UP;
+  GPIO_Init(EXTMODULE_PWR_GPIO, &GPIO_InitStructure);
 
-  LL_GPIO_ResetOutputPin(EXTMODULE_PWR_GPIO, EXTMODULE_PWR_GPIO_PIN);
+  GPIO_ResetBits(EXTMODULE_PWR_GPIO, EXTMODULE_PWR_GPIO_PIN);
 
   pwrOn();
 }
@@ -42,7 +62,9 @@ void pwrOn() {
 void pwrOff() {
 #if defined(PWR_BUTTON_PRESS)
   GPIO_ResetBits(EXTMODULE_PWR_GPIO, EXTMODULE_PWR_GPIO_PIN); // power off ext module
-  
+#if defined(PCBI6S)
+  GPIOB->BRR = I6S_PWR_HOLD_PIN; // release the power latch
+#endif
   for (;;) {
     // Wait for switch off
   }
@@ -56,7 +78,9 @@ void pwrOff() {
  * or on SWITCH mode ignore it completelly, saving data is done in main screen popup.
  */
 bool pwrPressed() {
-#if defined(PWR_BUTTON_PRESS)
+#if defined(PCBI6S)
+  return (GPIOB->IDR & I6S_PWR_BTN_PIN) == 0;
+#elif defined(PWR_BUTTON_PRESS)
   static tmr10ms_t pwr_trigger_time = 0;
 
   if ((readKeys() & (1 << KEY_EXIT))) {

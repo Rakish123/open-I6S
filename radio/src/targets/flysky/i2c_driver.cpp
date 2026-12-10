@@ -17,161 +17,153 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  */
-
 #include "opentx.h"
 #include "board.h"
 
+void eepromPageWrite(uint8_t* pBuffer, uint16_t WriteAddr, uint8_t NumByteToWrite);
 void eepromWaitEepromStandbyState(void);
-
-#define I2C_TIMEOUT             1000U
-
-#define EEPROM_READ_CHUNK         0xFFU
-
-// Waits until one of `flags` is set. Returns false on NACK or timeout.
-__attribute__((noinline))
-static bool i2cWaitFlags(uint32_t flags)
-{
-  uint32_t timeout = I2C_TIMEOUT;
-  while (timeout--) {
-    uint32_t isr = I2C->ISR;
-    if (isr & I2C_ISR_NACKF) {
-      break;
-    }
-    if (isr & flags) {
-      return true;
-    }
-  }
-  return false;
-}
 
 void i2cInit()
 {
-  // PB10 = SCL, PB11 = SDA: alternate function 1, open-drain, medium speed,
-  // internal pull-ups. Only the nibbles/mode bits of these pins are touched.
-  GPIOB->AFR[1]  = (GPIOB->AFR[1]  & ~0x0000FF00U) | 0x00001100U;
-  GPIOB->MODER   = (GPIOB->MODER   & ~0x00F00000U) | 0x00A00000U;
-  GPIOB->OTYPER |= 0x00000C00U;
-  GPIOB->OSPEEDR = (GPIOB->OSPEEDR & ~0x00F00000U) | 0x00500000U;
-  GPIOB->PUPDR   = (GPIOB->PUPDR   & ~0x00F00000U) | 0x00500000U;
+  GPIO_PinAFConfig(I2C_GPIO, I2C_SCL_GPIO_PinSource, I2C_GPIO_AF);
+  GPIO_PinAFConfig(I2C_GPIO, I2C_SDA_GPIO_PinSource, I2C_GPIO_AF);
 
-  // PE = 0 resets the I2C state machine and aborts any transfer left over
-  // from a timeout. TIMINGR may only be written while PE = 0.
-  I2C->CR1     = 0;
-  I2C->TIMINGR = I2C_TIMING;
-  I2C->ICR     = I2C_ICR_STOPCF | I2C_ICR_NACKCF | I2C_ICR_BERRCF |
-                 I2C_ICR_ARLOCF | I2C_ICR_OVRCF;
-  I2C->CR1     = I2C_CR1_PE | I2C_CR1_ANFOFF; // analog filter off, matches I2C_TIMING
+  GPIO_InitTypeDef GPIO_InitStructure;
+  GPIO_InitStructure.GPIO_Pin = I2C_SCL_GPIO_PIN | I2C_SDA_GPIO_PIN;
+  GPIO_InitStructure.GPIO_Speed = GPIO_Speed_10MHz;
+  GPIO_InitStructure.GPIO_Mode = GPIO_Mode_AF;
+  GPIO_InitStructure.GPIO_OType = GPIO_OType_OD;
+  GPIO_InitStructure.GPIO_PuPd = GPIO_PuPd_UP;
+  GPIO_Init(I2C_GPIO, &GPIO_InitStructure);
+
+  I2C_DeInit(I2C);
+
+  I2C_InitTypeDef I2C_InitStructure;
+  I2C_InitStructure.I2C_Timing = I2C_TIMING;
+  I2C_InitStructure.I2C_OwnAddress1 = 0x00;
+  I2C_InitStructure.I2C_Mode = I2C_Mode_I2C;
+  I2C_InitStructure.I2C_Ack = I2C_Ack_Enable;
+  I2C_InitStructure.I2C_AcknowledgedAddress = I2C_AcknowledgedAddress_7bit;
+  I2C_InitStructure.I2C_AnalogFilter = I2C_AnalogFilter_Disable;
+  I2C_InitStructure.I2C_DigitalFilter = 0x00;
+  I2C_Init(I2C, &I2C_InitStructure);
+  I2C_Cmd(I2C, ENABLE);
 }
 
-static bool i2cSendAddress(uint16_t address, bool read)
+#define I2C_TIMEOUT_MAX 100000
+bool I2C_WaitEvent(uint32_t event)
 {
-  I2C->CR2 = I2C_ADDRESS_EEPROM | (2U << I2C_CR2_NBYTES_Pos) |
-             (read ? 0U : I2C_CR2_RELOAD) | I2C_CR2_START;
-  if (!i2cWaitFlags(I2C_ISR_TXIS)) {
-    return false;
+  uint32_t timeout = I2C_TIMEOUT_MAX;
+  while (!I2C_GetFlagStatus(I2C, event)) {
+    if ((timeout--) == 0) return false;
   }
-  I2C->TXDR = (uint8_t)(address >> 8);
-  if (!i2cWaitFlags(I2C_ISR_TXIS)) {
-    return false;
-  }
-  I2C->TXDR = (uint8_t)address;
-  return i2cWaitFlags(read ? I2C_ISR_TC : I2C_ISR_TCR);
-}
-
-/**
-  * @brief  Transfers one chunk (1..255 bytes) to or from the EEPROM.
-  * @param  buffer : data buffer
-  * @param  address : EEPROM's internal address
-  * @param  size : number of bytes, 1..255
-  * @param  read : true = read, false = write
-  * @retval true on success, false on NACK/timeout (bus needs re-init)
-  */
-__attribute__((noinline))
-static bool i2cTransfer(uint8_t* buffer, uint16_t address, uint32_t size, bool read)
-{
-  // Never start a transfer while the bus is still busy; a STOP from the
-  // previous transfer clears BUSY, so this only trips when something went
-  // wrong or the slave is stretching.
-  uint32_t timeout = I2C_TIMEOUT;
-  while ((I2C->ISR & I2C_ISR_BUSY) != 0) {
-    if (timeout-- == 0) {
-      return false;
-    }
-  }
-
-  if (!i2cSendAddress(address, read)) {
-    return false;
-  }
-
-  if (read) {
-    // Repeated start, turn the bus round, and let AUTOEND close it.
-    I2C->CR2 = I2C_ADDRESS_EEPROM | I2C_CR2_RD_WRN | I2C_CR2_START |
-               ((uint32_t)size << I2C_CR2_NBYTES_Pos) | I2C_CR2_AUTOEND;
-    while (size) {
-      if (!i2cWaitFlags(I2C_ISR_RXNE)) {
-        return false;
-      }
-      *buffer++ = (uint8_t)I2C->RXDR;
-      size--;
-    }
-  }
-  else {
-    // Continue in the same direction, no restart.
-    I2C->CR2 = I2C_ADDRESS_EEPROM | ((uint32_t)size << I2C_CR2_NBYTES_Pos) | I2C_CR2_AUTOEND;
-    while (size) {
-      if (!i2cWaitFlags(I2C_ISR_TXIS)) {
-        return false;
-      }
-      I2C->TXDR = *buffer++;
-      size--;
-    }
-  }
-
-  if (!i2cWaitFlags(I2C_ISR_STOPF)) {
-    return false;
-  }
-  I2C->ICR = I2C_ICR_STOPCF;
   return true;
 }
 
-#if !defined(SIMU)  // the simulator's emulated EEPROM (targets/simu/simueeprom.cpp) provides these
-void eepromReadBlock(uint8_t* buffer, size_t address, size_t size)
+bool I2C_WaitEventCleared(uint32_t event)
 {
-  while (size) {
-    uint32_t chunk = (size > EEPROM_READ_CHUNK) ? EEPROM_READ_CHUNK : (uint32_t)size;
+  uint32_t timeout = I2C_TIMEOUT_MAX;
+  while (I2C_GetFlagStatus(I2C, event)) {
+    if ((timeout--) == 0) return false;
+  }
+  return true;
+}
 
-    while (!i2cTransfer(buffer, (uint16_t)address, chunk, true)) {
-      i2cInit();
+/**
+  * @brief  Reads a block of data from the EEPROM.
+  * @param  pBuffer : pointer to the buffer that receives the data read
+  *   from the EEPROM.
+  * @param  ReadAddr : EEPROM's internal address to read from.
+  * @param  NumByteToRead : number of bytes to read from the EEPROM.
+  * @retval None
+  */
+bool I2C_EE_ReadBlock(uint8_t* pBuffer, uint16_t ReadAddr, uint16_t NumByteToRead)
+{
+  if (!I2C_WaitEventCleared(I2C_FLAG_BUSY))
+    return false;
+
+  I2C_TransferHandling(I2C, I2C_ADDRESS_EEPROM, 2, I2C_SoftEnd_Mode, I2C_Generate_Start_Write);
+  if (!I2C_WaitEvent(I2C_FLAG_TXIS))
+    return false;
+
+  I2C_SendData(I2C, (uint8_t)((ReadAddr & 0xFF00) >> 8));
+  if (!I2C_WaitEvent(I2C_FLAG_TXIS))
+    return false;
+
+  I2C_SendData(I2C, (uint8_t)(ReadAddr & 0x00FF));
+  if (!I2C_WaitEvent(I2C_FLAG_TC))
+    return false;
+
+  I2C_TransferHandling(I2C, I2C_ADDRESS_EEPROM, NumByteToRead,  I2C_AutoEnd_Mode, I2C_Generate_Start_Read);
+
+  while (NumByteToRead) {
+    if (!I2C_WaitEvent(I2C_FLAG_RXNE))
+      return false;
+
+    *pBuffer++ = I2C_ReceiveData(I2C);
+    NumByteToRead--;
+  }
+
+  if (!I2C_WaitEvent(I2C_FLAG_STOPF))
+    return false;
+
+  return true;
+}
+
+#if defined(PCBI6S)
+static bool eepromAbsent = false;
+static bool eepRetry(bool (*fn)(uint8_t *, uint16_t, uint16_t), uint8_t * b, uint16_t a, uint16_t n)
+{
+  for (int i = 0; i < 20; i++) {
+    if (fn(b, a, n)) return true;
+    i2cInit();
+  }
+  eepromAbsent = true;
+  return false;
+}
+#endif
+
+void eepromReadBlock(uint8_t * buffer, size_t address, size_t size)
+{
+  const uint8_t maxSize = 255; // I2C_TransferHandling can handle up to 255 bytes at once
+  size_t offset = 0;
+  // no verified EEPROM on the i6S: give up quickly; zero data keeps EEPROM FS link chains finite
+  while (size > 0) {
+    size_t n = size > maxSize ? maxSize : size;
+    if (eepromAbsent || !eepRetry(I2C_EE_ReadBlock, buffer + offset, address + offset, n)) {
+      memset(buffer + offset, 0x00, size);
+      return;
     }
-    buffer += chunk;
-    address += chunk;
-    size -= chunk;
+    offset += n;
+    size -= n;
   }
 }
 
 /**
-  * @brief  Writes a buffer to the EEPROM, splitting it on page boundaries.
-  * @param  buffer : pointer to the data
-  * @param  address : EEPROM's internal address to write to
-  * @param  size : number of bytes to write
+  * @brief  Writes buffer of data to the I2C EEPROM.
+  * @param  buffer : pointer to the buffer containing the data to be
+  *   written to the EEPROM.
+  * @param  address : EEPROM's internal address to write to.
+  * @param  size : number of bytes to write to the EEPROM.
   * @retval None
   */
-void eepromWriteBlock(uint8_t* buffer, size_t address, size_t size)
+void eepromWriteBlock(uint8_t * buffer, size_t address, size_t size)
 {
-  while (size) {
-    uint32_t count = I2C_FLASH_PAGESIZE - (address % I2C_FLASH_PAGESIZE);
-    if (count > size) {
-      count = (uint32_t)size;
-    }
-
-    while (!i2cTransfer(buffer, (uint16_t)address, count, false)) {
-      i2cInit();
-    }
-
+  uint8_t offset = address % I2C_FLASH_PAGESIZE;
+  uint8_t count = I2C_FLASH_PAGESIZE - offset;
+  if (size < count) {
+    count = size;
+  }
+  while (count > 0) {
+    eepromPageWrite(buffer, address, count);
     eepromWaitEepromStandbyState();
     address += count;
     buffer += count;
     size -= count;
+    count = I2C_FLASH_PAGESIZE;
+    if (size < I2C_FLASH_PAGESIZE) {
+      count = size;
+    }
   }
 }
 
@@ -179,63 +171,100 @@ uint8_t eepromIsTransferComplete()
 {
   return 1;
 }
-#endif // !defined(SIMU)
 
 /**
-  * @brief  Wait for the EEPROM's internal write cycle to finish.
-  *
-  * The default is the datasheet's 5 ms tWR (smallest code). Define
-  * I2C_PROPER_WAIT to poll ACK instead: that is faster but bigger.
+  * @brief  Writes more than one byte to the EEPROM with a single WRITE cycle.
+  * @note   The number of byte can't exceed the EEPROM page size.
+  * @param  pBuffer : pointer to the buffer containing the data to be
+  *   written to the EEPROM.
+  * @param  WriteAddr : EEPROM's internal address to write to.
+  * @param  NumByteToWrite : number of bytes to write to the EEPROM.
+  * @retval None
   */
-//#define I2C_PROPER_WAIT // +56B
-#if defined(I2C_PROPER_WAIT)
-static bool i2cWaitIdle()
+bool I2C_EE_PageWrite(uint8_t* pBuffer, uint16_t WriteAddr, uint8_t NumByteToWrite)
 {
-  uint32_t timeout = I2C_TIMEOUT;
-  while (I2C->ISR & I2C_ISR_BUSY) {
-    if (timeout-- == 0) {
+  if (!I2C_WaitEventCleared(I2C_FLAG_BUSY))
+    return false;
+
+  I2C_TransferHandling(I2C, I2C_ADDRESS_EEPROM, 2, I2C_Reload_Mode, I2C_Generate_Start_Write);
+  if (!I2C_WaitEvent(I2C_FLAG_TXIS))
+    return false;
+
+  I2C_SendData(I2C, (uint8_t)((WriteAddr & 0xFF00) >> 8));
+  if (!I2C_WaitEvent(I2C_FLAG_TXIS))
+    return false;
+
+  I2C_SendData(I2C, (uint8_t)(WriteAddr & 0x00FF));
+  if (!I2C_WaitEvent(I2C_FLAG_TCR))
+    return false;
+
+  I2C_TransferHandling(I2C, I2C_ADDRESS_EEPROM, NumByteToWrite, I2C_AutoEnd_Mode, I2C_No_StartStop);
+
+  /* While there is data to be written */
+  while (NumByteToWrite--) {
+    if (!I2C_WaitEvent(I2C_FLAG_TXIS))
       return false;
-    }
+
+    I2C_SendData(I2C, *pBuffer);
+    pBuffer++;
   }
+
+  if (!I2C_WaitEvent(I2C_FLAG_STOPF))
+    return false;
+
   return true;
 }
 
-static bool i2cWaitReady()
+void eepromPageWrite(uint8_t* pBuffer, uint16_t WriteAddr, uint8_t NumByteToWrite)
 {
-  for (uint32_t retry = 0; retry < 100; retry++) {
-    if (!i2cWaitIdle()) {
-      return false;
-    }
-    // A NACK while the EEPROM is busy is expected; both flags are cleared
-    // before every attempt so a stale STOPF can not fake a ready EEPROM.
-    I2C->ICR = I2C_ICR_NACKCF | I2C_ICR_STOPCF;
-    I2C->CR2 = I2C_ADDRESS_EEPROM | I2C_CR2_AUTOEND | I2C_CR2_START;
-
-    uint32_t timeout = I2C_TIMEOUT;
-    while (!(I2C->ISR & (I2C_ISR_STOPF | I2C_ISR_NACKF))) {
-      if (timeout-- == 0) {
-        return false;
-      }
-    }
-
-    bool nack = (I2C->ISR & I2C_ISR_NACKF) != 0;
-    I2C->ICR = I2C_ICR_NACKCF | I2C_ICR_STOPCF;
-    if (!nack && i2cWaitIdle()) {
-      return true;
-    }
-  }
-
-  return false;
-}
-#endif
-
-void eepromWaitEepromStandbyState()
-{
-#if defined(I2C_PROPER_WAIT)
-  while (!i2cWaitReady()) {
+#if defined(PCBI6S)
+  if (eepromAbsent) return;
+  for (int i = 0; i < 20; i++) {
+    if (I2C_EE_PageWrite(pBuffer, WriteAddr, NumByteToWrite)) return;
     i2cInit();
   }
+  eepromAbsent = true;
+  return;
+#endif
+  while (!I2C_EE_PageWrite(pBuffer, WriteAddr, NumByteToWrite)) {
+    i2cInit();
+  }
+}
+
+/**
+  * @brief  Wait for EEPROM Standby state
+  * @param  None
+  * @retval None
+  */
+// #define I2C_PROPER_WAIT // +128B
+#define I2C_STANDBY_WAIT_MAX 100
+bool I2C_EE_WaitEepromStandbyState(void)
+{
+#if defined(I2C_PROPER_WAIT)
+  __IO uint32_t trials = 0;
+  I2C_TransferHandling(I2C, I2C_ADDRESS_EEPROM, 0, I2C_AutoEnd_Mode, I2C_No_StartStop);
+  do {
+    I2C_ClearFlag(I2C, I2C_ICR_NACKCF | I2C_ICR_STOPCF);
+    I2C_GenerateSTART(I2C, ENABLE);
+    delay_ms(1);
+    if (trials++ == I2C_STANDBY_WAIT_MAX) {
+      return false;
+    }
+  } while (I2C_GetFlagStatus(I2C, I2C_ISR_NACKF) != RESET);
+
+  I2C_ClearFlag(I2C, I2C_FLAG_STOPF);
 #else
   delay_ms(5);
 #endif
+  return true;
+}
+
+void eepromWaitEepromStandbyState(void)
+{
+#if defined(PCBI6S)
+  if (eepromAbsent) return;
+#endif
+  while (!I2C_EE_WaitEepromStandbyState()) {
+    i2cInit();
+  }
 }

@@ -65,9 +65,16 @@
 #elif defined(JUMPER_RELEASE)
   const char vers_stamp[]  = "FW" TAB ": opentx-" FLAVOUR    "\036VERS" TAB ": Factory (" GIT_STR ")" "\036BUILT BY : OpenTX" "\036DATE" TAB ": " DATE " " TIME "\036EEPR" TAB ": " EEPROM_STR;
 #else
+#if defined(PCBI6S)
+  #define I6_FW_NAME "OpenI6S"
+  #define I6_VERS_STR "2.3.0.3"        // OpenI6S release number: bump on each public build
+#else
+  #define I6_FW_NAME "openi6x"
+  #define I6_VERS_STR VERSION " (" GIT_STR ")"
+#endif
   const char vers_stamp[]  = 
-"FW" TAB ": openi6x" "\036\
-VERS" TAB ": " VERSION " (" GIT_STR ")\036\
+"FW" TAB ": " I6_FW_NAME "\036\
+VERS" TAB ": " I6_VERS_STR "\036\
 DATE" TAB ": " DATE " " TIME; 
 #endif
 

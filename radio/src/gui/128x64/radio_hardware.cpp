@@ -40,6 +40,9 @@ enum {
 #if defined(STICK_DEAD_ZONE)
   ITEM_RADIO_HARDWARE_STICK_DEADZONE,
 #endif
+#if defined(PCBI6S)
+  ITEM_RADIO_HARDWARE_THR_CENTRED,
+#endif
   ITEM_RADIO_HARDWARE_LABEL_POTS,
   ITEM_RADIO_HARDWARE_POT1,
   ITEM_RADIO_HARDWARE_POT2,
@@ -57,7 +60,6 @@ enum {
   CASE_BATTGRAPH(ITEM_RADIO_HARDWARE_BATT_RANGE)
   ITEM_RADIO_HARDWARE_BATTERY_CALIB,
   ITEM_RADIO_HARDWARE_SERIAL_BAUDRATE,
-  ITEM_RADIO_HARDWARE_CRSF_FULLDUPLEX,
 #if defined(BLUETOOTH)
   ITEM_RADIO_HARDWARE_BLUETOOTH_MODE,
   ITEM_RADIO_HARDWARE_BLUETOOTH_PAIRING_CODE,
@@ -65,12 +67,8 @@ enum {
   ITEM_RADIO_HARDWARE_BLUETOOTH_DISTANT_ADDR,
   ITEM_RADIO_HARDWARE_BLUETOOTH_NAME,
 #endif
-  ITEM_RADIO_HARDWARE_SERIAL_PORT_LABEL,
 #if defined(AUX_SERIAL)
   ITEM_RADIO_HARDWARE_AUX_SERIAL_MODE,
-#endif
-#if defined(USB_SERIAL)
-  ITEM_RADIO_HARDWARE_USB_SERIAL_MODE,
 #endif
   ITEM_RADIO_HARDWARE_JITTER_FILTER,
 #if defined(MENU_DIAG_ANAS_KEYS)
@@ -138,6 +136,9 @@ void menuRadioHardware(event_t event)
 #if defined(STICK_DEAD_ZONE)
       0 /* stick deadzone */,
 #endif
+#if defined(PCBI6S)
+      0 /* left stick centred */,
+#endif
     LABEL(Pots),
       POTS_ROWS,
     LABEL(Switches),
@@ -146,15 +147,8 @@ void menuRadioHardware(event_t event)
     0 /* battery calib */,
 #if defined(CROSSFIRE)
     0 /* max bauds */,
-    0 /* CRSF full duplex */,
 #endif
-    LABEL(Serial ports),
-#if defined(AUX_SERIAL)
-      0 /* Aux serial mode */,
-#endif
-#if defined(USB_SERIAL)
-      0 /* USB serial mode */,
-#endif
+    0 /* Aux serial mode */,
     BLUETOOTH_ROWS
     0 /*jitter filter*/,
 #if defined(MENU_DIAG_ANAS_KEYS)
@@ -268,14 +262,14 @@ void menuRadioHardware(event_t event)
 
 #if defined(CROSSFIRE)
       case ITEM_RADIO_HARDWARE_SERIAL_BAUDRATE:
-        g_eeGeneral.telemetryBaudrate = editChoice(HW_SETTINGS_COLUMN3, y, STR_MAXBAUDRATE, "\005400k 115k 921k 1.87M3.75M5.25M", g_eeGeneral.telemetryBaudrate, 0, DIM(CROSSFIRE_BAUDRATES) - 1, attr, event);
+        g_eeGeneral.telemetryBaudrate = editChoice(HW_SETTINGS_COLUMN2, y, STR_MAXBAUDRATE, "\005400k 115k 921k 1.87M3.75M5.25M", g_eeGeneral.telemetryBaudrate, 0, DIM(CROSSFIRE_BAUDRATES) - 1, attr, event);
         if (attr) {
           storageDirty(EE_GENERAL);
           if (checkIncDec_Ret && IS_EXTERNAL_MODULE_ON()) {
             pauseMixerCalculations();
             pausePulses();
             EXTERNAL_MODULE_OFF();
-            sleep_ms(20); // 20ms so that the pulses interrupt will reinit the frame rate
+            RTOS_WAIT_MS(20); // 20ms so that the pulses interrupt will reinit the frame rate
             telemetryProtocol = 255; // force telemetry port + module reinitialization
             EXTERNAL_MODULE_ON();
             resumePulses();
@@ -285,37 +279,18 @@ void menuRadioHardware(event_t event)
         break;
 #endif
 
-      case ITEM_RADIO_HARDWARE_SERIAL_PORT_LABEL:
-        lcdDrawTextAlignedLeft(y, STR_AUX_SERIAL_MODE);
-        break;
-
 #if defined(AUX_SERIAL)
       case ITEM_RADIO_HARDWARE_AUX_SERIAL_MODE:
-        g_eeGeneral.auxSerialMode = editChoice(HW_SETTINGS_COLUMN2, y, "AUX1", STR_AUX_SERIAL_MODES, g_eeGeneral.auxSerialMode, 0, UART_MODE_MAX, attr, event, INDENT_WIDTH);
+        g_eeGeneral.auxSerialMode = editChoice(HW_SETTINGS_COLUMN2, y, STR_AUX_SERIAL_MODE, STR_AUX_SERIAL_MODES, g_eeGeneral.auxSerialMode, 0, UART_MODE_MAX, attr, event);
         if (attr && checkIncDec_Ret) {
           auxSerialInit(g_eeGeneral.auxSerialMode, modelTelemetryProtocol());
-          // storageDirty(EE_GENERAL);
-        }
-        break;
-#endif
-
-#if defined(USB_SERIAL)
-      case ITEM_RADIO_HARDWARE_USB_SERIAL_MODE:
-        g_eeGeneral.usbSerialMode = editChoice(HW_SETTINGS_COLUMN2, y, "USB-VCP", STR_USB_SERIAL_MODES, g_eeGeneral.usbSerialMode, USB_SERIAL_MODE_OFF, USB_SERIAL_MODE_MAX, attr, event, INDENT_WIDTH);
-        break;
-#endif
-
-#if defined(CROSSFIRE)
-      case ITEM_RADIO_HARDWARE_CRSF_FULLDUPLEX:
-        g_eeGeneral.crsfFullDuplex = editCheckBox(g_eeGeneral.crsfFullDuplex, HW_SETTINGS_COLUMN3, y, "CRSF Duplex", attr, event);
-        if (attr && checkIncDec_Ret) {
           storageDirty(EE_GENERAL);
         }
         break;
 #endif
 
       case ITEM_RADIO_HARDWARE_JITTER_FILTER:
-        g_eeGeneral.jitterFilter = 1 - editCheckBox(1 - g_eeGeneral.jitterFilter, HW_SETTINGS_COLUMN3, y, STR_JITTER_FILTER, attr, event);
+        g_eeGeneral.jitterFilter = 1 - editCheckBox(1 - g_eeGeneral.jitterFilter, HW_SETTINGS_COLUMN2, y, STR_JITTER_FILTER, attr, event);
         if (attr && checkIncDec_Ret) {
           storageDirty(EE_GENERAL);
         }
@@ -327,6 +302,12 @@ void menuRadioHardware(event_t event)
 //        if (attr && checkIncDec_Ret) {
 //          storageDirty(EE_GENERAL);
 //        }
+        break;
+#endif
+
+#if defined(PCBI6S)
+      case ITEM_RADIO_HARDWARE_THR_CENTRED:
+        g_eeGeneral.i6sThrCentred = editCheckBox(g_eeGeneral.i6sThrCentred, HW_SETTINGS_COLUMN2, y, "Thr centr", attr, event, INDENT_WIDTH);
         break;
 #endif
 

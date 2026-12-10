@@ -1,12 +1,10 @@
 option(SHUTDOWN_CONFIRMATION "Shutdown confirmation" OFF)
-option(PCBI6X_ELRS "Enable ExpressLRS configuration tool" NO) # ~3.6kB
-option(PCBI6X_ELRS_BIND "Enable ExpressLRS bind phrase tool" NO) # ~2.3kB
+option(PCBI6X_ELRS "Enable ExpressLRS configuration tool" NO) # ~4.0kB
 option(CRSF_EXTENDED_TYPES "Enable Support for CRSF STRING and FLOAT types" NO) # ~0.2kB
 option(PCBI6X_HELLO "Enable Hello World example tool" NO)
 option(PCBI6X_INAV "Enable INAV Lite telemetry screen" NO) # ~2kB
 option(USB_MSD "Enable USB mass storage mode" YES) # 3.2kB
 option(AFHDS2A_LQI_CH "Send RSSI at channel 1-17" OFF)
-option(AFHDS2A_CALC_VSPD "Derive VSpd from barometric altitude" YES) # ~0.4kB
 option(DFPLAYER "Enables DFPlayer on AUX3 TX" NO) # ~1.7kB
 option(FAKE_RSSI "Enables converting TRSS to RSSI data for receivers not sending RSSI" NO)
 option(SBUS_TRAINER "Enables SBUS Trainer mode and trainer lost/back sounds" NO) # ~0.6kB
@@ -15,10 +13,18 @@ option(INVERT_GIMBAL_CH2 "Invert Gimbal CH2" NO)
 option(INVERT_GIMBAL_CH3 "Invert Gimbal CH3" NO)
 option(INVERT_GIMBAL_CH4 "Invert Gimbal CH4" NO)
 option(STICK_DEAD_ZONE "Enable sticks dead zone" YES)
+option(I6S "Build for the FlySky FS-i6S (touch panel, power latch, ADC switches/knobs)" NO)
 
 if(PCB STREQUAL I6X)
   set(PWR_BUTTON "SWITCH" CACHE STRING "Pwr button type (PRESS/SWITCH)")
-  set(SPLASH "OFF")
+  if(I6S STREQUAL YES)
+    set(PWR_BUTTON "PRESS")
+  endif()
+  if(I6S STREQUAL YES)
+    set(SPLASH "OFF")
+  else()
+    set(SPLASH "OFF")
+  endif()
   set(CPU_TYPE STM32F0)
   set(CPU_TYPE_FULL STM32F072)  # for size report
   set(LINKER_SCRIPT targets/flysky/STM32F072VB_FLASH.ld)
@@ -37,7 +43,6 @@ if(PCB STREQUAL I6X)
   set(DEFAULT_TEMPLATE_SETUP "0" CACHE STRING "Default channel order")
 
   add_definitions(-DSTM32F072)
-  add_definitions(-DSTM32F072xB)
   add_definitions(-DPWR_BUTTON_${PWR_BUTTON})
   add_definitions(-DEEPROM_VARIANT=0)
   add_definitions(-DAFHDS2A)
@@ -50,10 +55,6 @@ endif()
 
 if(NOT AFHDS2A_LQI_CH STREQUAL OFF)
   add_definitions(-DAFHDS2A_LQI_CH=${AFHDS2A_LQI_CH})
-endif()
-
-if(AFHDS2A_CALC_VSPD)
-  add_definitions(-DAFHDS2A_CALC_VSPD)
 endif()
 
 set(TARGET_SRC
@@ -88,24 +89,11 @@ if(CRSF_EXTENDED_TYPES STREQUAL YES)
   add_definitions(-DCRSF_EXTENDED_TYPES)
 endif()
 
-set(TARGET_SRC
-  ${TARGET_SRC}
-  tools/common/common.cpp
-  )
-
 if(PCBI6X_ELRS STREQUAL YES)
   add_definitions(-DPCBI6X_ELRS)
   set(TARGET_SRC
     ${TARGET_SRC}
     tools/elrs.cpp
-    )
-endif()
-
-if(PCBI6X_ELRS_BIND STREQUAL YES)
-  add_definitions(-DPCBI6X_ELRS_BIND)
-  set(TARGET_SRC
-    ${TARGET_SRC}
-    tools/elrs_bind.cpp
     )
 endif()
 
@@ -170,6 +158,10 @@ set(TARGET_DIR flysky)
 set(PPM_LIMITS_SYMETRICAL YES)
 set(DEFAULT_TEMPLATE_SETUP 21) # AETR
 add_definitions(-DPCBI6X -DBUZZER)
+if(I6S STREQUAL YES)
+  add_definitions(-DPCBI6S)
+  set(TARGET_SRC ${TARGET_SRC} touch_driver.cpp)
+endif()
 # add_definitions(-DMENU_DIAG_ANAS_KEYS) # ~600B
 
 if(NOT DEFAULT_TEMPLATE_SETUP STREQUAL "")

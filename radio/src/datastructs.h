@@ -634,7 +634,7 @@ PACK(struct TrainerData {
   NOBACKUP(uint8_t jitterFilter : 1); /* 0 - active */ \
   NOBACKUP(uint8_t disableRssiPoweroffAlarm : 1);      \
   NOBACKUP(uint8_t USBMode : 2);                       \
-  NOBACKUP(uint8_t crsfFullDuplex : 1);                \
+  NOBACKUP(uint8_t i6sTrims : 1); /* touch trims on main view (i6s) */ \
   NOBACKUP(uint8_t ppmunit : 2);                       \
   NOBACKUP(int8_t beepVolume : 4);                     \
   NOBACKUP(int8_t wavVolume : 4);                      \
@@ -666,11 +666,10 @@ PACK(struct TrainerData {
 #else
 #define BLUETOOTH_FIELDS
 #endif
-// no sliders on i6x, so reuse the 4 bits for usbSerialMode
 #define EXTRA_GENERAL_FIELDS                                        \
   EXTRA_GENERAL_FIELDS_ARM                                          \
   uint8_t auxSerialMode : 4;                                        \
-  uint8_t usbSerialMode : 4;                                        \
+  uint8_t slidersConfig : 4;                                        \
   uint8_t potsConfig; /* two bits per pot */                        \
   swarnstate_t switchUnlockStates;                                  \
   swconfig_t switchConfig;                                          \
@@ -698,7 +697,7 @@ PACK(struct TrainerData {
 
 PACK(struct RadioData {
   NOBACKUP(uint8_t version);
-  NOBACKUP(uint16_t variant); // not used on PCBI6X
+  NOBACKUP(uint16_t variant); // not used on PCBI6X, reuse for swconfig_t?
   CalibData calib[NUM_CALIBRATED_ANALOGS];
   NOBACKUP(uint16_t chkSum);
   N_HORUS_FIELD(int8_t currModel);
@@ -728,7 +727,9 @@ PACK(struct RadioData {
   NOBACKUP(int8_t hapticLength);
   N_HORUS_FIELD(N_TARANIS_FIELD(uint8_t reNavigation)); // TODO not used
   NOBACKUP(uint8_t stickDeadZone : 3);
-  NOBACKUP(uint8_t stickDeadZoneSpare : 5);
+  NOBACKUP(uint8_t i6sTrimUnlock : 1); /* i6s: 0 = touch trims locked */
+  NOBACKUP(uint8_t i6sThrCentred : 1); /* i6s: 1 = left (throttle) stick is spring-centred */
+  NOBACKUP(uint8_t stickDeadZoneSpare : 3);
   NOBACKUP(int8_t beepLength : 3);
   NOBACKUP(int8_t hapticStrength : 3);
   NOBACKUP(uint8_t gpsFormat : 1);

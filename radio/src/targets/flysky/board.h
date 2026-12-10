@@ -36,39 +36,23 @@ extern "C" {
 #pragma clang diagnostic ignored "-Wdeprecated-register"
 #endif
 
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/CMSIS/Device/ST/STM32F0xx/Include/stm32f0xx.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_crs.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_rcc.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_gpio.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_tim.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_adc.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_spi.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_i2c.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_rtc.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_pwr.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_dma.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_usart.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_flash.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_dbgmcu.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_misc.h"
-//#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_crc.h"
-
-//#include "CMSIS/Device/ST/STM32F0xx/Include/stm32f0xx.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_crs.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_rcc.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_gpio.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_tim.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_adc.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_spi.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_i2c.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_rtc.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_pwr.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_dma.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_usart.h"
-// #include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_flash.h"
-// #include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_dbgmcu.h"
-// #include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_misc.h"
-#include "STM32F0xx_HAL_Driver/Inc/stm32f0xx_ll_crc.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/CMSIS/Device/ST/STM32F0xx/Include/stm32f0xx.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_crs.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_rcc.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_gpio.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_iwdg.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_tim.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_adc.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_spi.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_i2c.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_rtc.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_pwr.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_dma.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_usart.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_flash.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_dbgmcu.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_misc.h"
+#include "STM32F0xx_StdPeriph_Lib_V1.5.0/Libraries/STM32F0xx_StdPeriph_Driver/inc/stm32f0xx_crc.h"
 
 #if __clang__
 // Restore warnings about registers
@@ -76,6 +60,16 @@ extern "C" {
 #endif
 
 #include "usb_driver.h"
+#if !defined(SIMU)
+  #include "usbd_cdc_core.h"
+  #include "usbd_msc_core.h"
+  #include "usbd_hid_core.h"
+  #include "usbd_usr.h"
+  #include "usbd_desc.h"
+  #include "usb_conf.h"
+  #include "usbd_conf.h"
+#endif
+
 #include "hal.h"
 
 #if defined(__cplusplus) && !defined(SIMU)
@@ -115,6 +109,7 @@ void boardOff(void);
 
 // Timers driver
 void init2MhzTimer();
+void init5msTimer();
 
 // Delays driver
 #ifdef __cplusplus
@@ -128,13 +123,13 @@ void delay_ms(uint32_t ms);
 #endif
 
 #define INIT_KEYS_PINS(GPIO) \
-  gpio_init.Pin = KEYS_ ## GPIO ## _PINS; \
-  LL_GPIO_Init(GPIO, &gpio_init)
+  GPIO_InitStructure.GPIO_Pin = KEYS_ ## GPIO ## _PINS; \
+  GPIO_Init(GPIO, &GPIO_InitStructure)
 
 #define SET_KEYS_PINS_HIGH(GPIO) \
-  gpio_init.Pin = KEYS_ ## GPIO ## _PINS; \
-  LL_GPIO_Init(GPIO, &gpio_init); \
-  LL_GPIO_SetBits(GPIO, KEYS_ ## GPIO ## _PINS)
+  GPIO_InitStructure.GPIO_Pin = KEYS_ ## GPIO ## _PINS; \
+  GPIO_Init(GPIO, &GPIO_InitStructure); \
+  GPIO_SetBits(GPIO, KEYS_ ## GPIO ## _PINS)
 
 // CPU Unique ID
 #define LEN_CPU_UID                     (3*8+2)
@@ -173,6 +168,7 @@ uint32_t sdMounted(void);
 //buzzer
 #if !defined(BOOT)
 #include "buzzer_driver.h"
+#define BUZZER_HEARTBEAT buzzerHeartbeat
 #endif
 
 #if defined(DFPLAYER)
@@ -198,7 +194,7 @@ uint32_t isBootloaderStart(const uint8_t * buffer);
 #define EXTERNAL_MODULE_OFF()           EXTMODULE_PWR_GPIO->BRR = EXTMODULE_PWR_GPIO_PIN // GPIO_ResetBits(EXTMODULE_PWR_GPIO, EXTMODULE_PWR_GPIO_PIN)
 #endif
 
-#define IS_EXTERNAL_MODULE_ON()         (LL_GPIO_IsInputPinSet(EXTMODULE_PWR_GPIO, EXTMODULE_PWR_GPIO_PIN) == SET)
+#define IS_EXTERNAL_MODULE_ON()         (GPIO_ReadInputDataBit(EXTMODULE_PWR_GPIO, EXTMODULE_PWR_GPIO_PIN) == Bit_SET)
 
 void extmoduleSendNextFrame();
 
@@ -227,9 +223,7 @@ void extmoduleSendNextFrame();
 #endif
 
 // SBUS
-int sbusGetBufferedBytes();
-int sbusCopyRxBuffer(uint8_t * buf, uint32_t len);
-void sbusClearRxBuffer();
+int sbusGetByte(uint8_t * byte);
 
 // Keys driver
 enum EnumKeys
@@ -321,9 +315,9 @@ uint32_t readTrims(void);
   #define WDG_RESET()                   IWDG->KR = 0xAAAA
 #endif
 void watchdogInit(unsigned int duration);
-#define WAS_RESET_BY_WATCHDOG()               (LL_RCC_IsActiveFlag_IWDGRST())
-#define WAS_RESET_BY_SOFTWARE()               (LL_RCC_IsActiveFlag_SFTRST())
-#define WAS_RESET_BY_WATCHDOG_OR_SOFTWARE()   (LL_RCC_IsActiveFlag_SFTRST() || LL_RCC_IsActiveFlag_WWDGRST() || LL_RCC_IsActiveFlag_IWDGRST())
+#define WAS_RESET_BY_WATCHDOG()               (RCC->CSR & (RCC_CSR_IWDGRSTF))
+#define WAS_RESET_BY_SOFTWARE()               (RCC->CSR & RCC_CSR_SFTRSTF)
+#define WAS_RESET_BY_WATCHDOG_OR_SOFTWARE()   (RCC->CSR & (RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF | RCC_CSR_SFTRSTF))
 
 // ADC driver
 enum Analogs {
@@ -401,9 +395,17 @@ void backlightEnable(uint8_t level);
 #if !defined(SIMU)
   void usbJoystickUpdate();
 #endif
+#if defined(PCBI6S)
+#define USB_NAME                        "FS-i6S"
+#else
 #define USB_NAME                        "FS-i6X"
+#endif
 #define USB_MANUFACTURER                'F', 'l', 'y', 'S', 'k', 'y', ' ', ' '  /* 8 bytes */
+#if defined(PCBI6S)
+#define USB_PRODUCT                     'F', 'S', '-', 'i', '6', 'S', ' ', ' '  /* 8 Bytes */
+#else
 #define USB_PRODUCT                     'F', 'S', '-', 'i', '6', 'X', ' ', ' '  /* 8 Bytes */
+#endif
 
 #if defined(__cplusplus) && !defined(SIMU)
 }
@@ -425,14 +427,16 @@ void telemetryPortInit(uint32_t baudrate, uint8_t mode);
 void telemetryPortSetDirectionOutput(void);
 void sportSendBuffer(const uint8_t* buffer, uint32_t count);
 uint8_t telemetryGetByte(uint8_t * byte);
-int telemetryCopyRxBuffer(uint8_t * buf, uint32_t len);
 // extern uint32_t telemetryErrors;
+
+extern volatile bool pendingTelemetryPollFrame;
 
 // Audio driver
 
 #define VOLUME_LEVEL_MAX  30 // dfplayer max
 #define VOLUME_LEVEL_DEF  23
 #if !defined(SOFTWARE_VOLUME)
+void setScaledVolume(uint8_t volume);
 void setVolume(uint8_t volume);
 int32_t getVolume(void);
 #endif
@@ -447,7 +451,6 @@ void auxSerialPutc(char c);
 #define auxSerialTelemetryInit(protocol) //auxSerialInit(UART_MODE_TELEMETRY, protocol)
 void auxSerialSbusInit(void);
 void auxSerialStop(void);
-void auxSerialClearTx();
 #endif
 
 #if defined(FLYSKY_GIMBAL)
@@ -472,7 +475,7 @@ void aux4SerialStop(void);
 void aux4SerialSetIdleCb(void (*cb)());
 #endif
 
-#define USART_FLAG_ERRORS (USART_ISR_ORE | USART_ISR_PE) // | USART_ISR_FE, USART_ISR_NE
+#define USART_FLAG_ERRORS (USART_FLAG_ORE | USART_FLAG_PE) // | USART_FLAG_FE, USART_FLAG_NE
 
 // LCD driver
 #define LCD_W                           128
@@ -480,7 +483,11 @@ void aux4SerialSetIdleCb(void (*cb)());
 #define LCD_DEPTH                       1
 #define LCD_CONTRAST_MIN                30
 #define LCD_CONTRAST_MAX                63
+#if defined(PCBI6S)
+#define LCD_CONTRAST_DEFAULT            40
+#else
 #define LCD_CONTRAST_DEFAULT            38
+#endif
 
 #define lcdRefreshWait()
 

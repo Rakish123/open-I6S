@@ -4,7 +4,6 @@
  *
  */
 #include "opentx.h"
-#include "common/common.h"
 
 enum cmd_status {
     STATUS_READY = 0,
@@ -47,33 +46,41 @@ struct Parameter {
   uint8_t size;         // INT8/16/FLOAT/SELECT size
   uint8_t id;
   union {
-    uint8_t value[4];       // INT8/16/FLOAT/SELECT: as on the wire, `size` bytes, high byte first
+#if defined(CRSF_EXTENDED_TYPES)
+    int32_t value;
+#else
+    int16_t value;
+#endif
     struct {
-      uint8_t timeout;         // COMMAND
-      uint8_t reserved;        // COMMAND (padding, preserves sizeof(Parameter) == 10)
-      volatile uint8_t status; // COMMAND (shared between timerTask and menusTask)
-      uint8_t infoOffset;      // COMMAND, paramData info offset
+      uint8_t timeout;      // COMMAND
+      uint8_t lastStatus;   // COMMAND
+      uint8_t status;       // COMMAND
+      uint8_t infoOffset;   // COMMAND, paramData info offset
     };
   };
 };
-static_assert(sizeof(Parameter) == 10, "CTOOL_DATA_SIZE counts 10 bytes per parameter");
 
-static constexpr uint8_t DEVICES_MAX_COUNT = 16;
+struct ParamFunctions {
+  void (*load)(Parameter*, uint8_t *, uint8_t);
+  void (*save)(Parameter*);
+  void (*display)(Parameter*, uint8_t, uint8_t);
+};
 
-static constexpr uint16_t BUFFER_SIZE = CTOOL_DATA_SIZE - DEVICES_MAX_COUNT;
+static constexpr uint16_t BUFFER_SIZE = CTOOL_DATA_SIZE - 8/*DEVICES_MAX_COUNT*/;
 static uint8_t *buffer = &reusableBuffer.cToolData[0];
+static uint16_t bufferOffset = 0;
 
+static uint8_t *paramData = &reusableBuffer.cToolData[0];
+static uint32_t paramDataLen = 0;
 
-static constexpr uint8_t MAX_PARAMS_COUNT = 24;
-static constexpr uint16_t PARAMS_OFFSET = BUFFER_SIZE - MAX_PARAMS_COUNT * sizeof(Parameter);
-static constexpr uint16_t STRING_BUFFER_SIZE = PARAMS_OFFSET - 44;
-static Parameter *params = (Parameter *)&reusableBuffer.cToolData[PARAMS_OFFSET];
-static_assert(PARAMS_OFFSET + MAX_PARAMS_COUNT * sizeof(Parameter) + DEVICES_MAX_COUNT <= CTOOL_DATA_SIZE,
-              "ELRS tool scratch layout exceeds cToolData");
+static constexpr uint8_t MAX_PARAMS_COUNT = 18;
+static Parameter *params = (Parameter *)&reusableBuffer.cToolData[BUFFER_SIZE - MAX_PARAMS_COUNT * sizeof(Parameter)];
+static uint8_t allocatedParamsCount = 0;
 
-
+static constexpr uint8_t DEVICES_MAX_COUNT = 8;
 static uint8_t *deviceIds = &reusableBuffer.cToolData[BUFFER_SIZE];
 //static uint8_t deviceIds[DEVICES_MAX_COUNT];
+static uint8_t devicesLen = 0;
 
 // Button and UI state IDs
 static constexpr uint8_t backButtonId = 100;
@@ -84,72 +91,50 @@ static constexpr uint8_t handsetId = 0xEA;
 
 // Device communication state
 struct DeviceState {
-  uint8_t id;
-  uint8_t isELRS_TX;
-  uint8_t paramCount;
-  char name[20];
+  uint8_t id = 0xEE;
+  uint8_t isELRS_TX = 0;
+  uint8_t paramCount = 0;
+  char name[20] = {};
 };
+static DeviceState device;
 
 // UI navigation state
 struct UIState {
-  uint8_t btnState;
-  uint8_t lineIndex;
-  uint8_t pageOffset;
-  Parameter * volatile paramPopup;
+  uint8_t btnState = BTN_NONE;
+  uint8_t lineIndex = 1;
+  uint8_t pageOffset = 0;
+  Parameter * paramPopup = nullptr;
 };
+static UIState ui;
 
 // Link statistics for ELRS TX modules
 struct LinkStat {
   uint16_t good;
   uint8_t bad;
   uint8_t flags;
-};
+} static linkstat = {};
 
 // Parameter loading state
 struct ParamLoadState {
-  tmr10ms_t timeout;
-  uint8_t id;
-  uint8_t chunk;
-  uint8_t expectedCount;
-  int8_t expectedChunks;
-  uint8_t allLoaded;
-  uint8_t currentFolderId;
-  uint8_t parentFolderId;  // parent of currentFolderId (0 = device root)
+  uint8_t id = 1;
+  uint8_t chunk = 0;
+  tmr10ms_t timeout = 0;
+  uint8_t expectedCount = 0;
+  int8_t expectedChunks = -1;
+  uint8_t allLoaded = 0;
+  uint8_t currentFolderId = 0;
 };
+static ParamLoadState paramLoad;
 
 // UI display state
 struct DisplayState {
-  char elrsInfo[20];
-  char folderName[20];     // name of the currently opened folder (shown in the title bar)
-  uint8_t titleShowWarn;
-  tmr10ms_t titleShowWarnTimeout;
-  tmr10ms_t devicesRefreshTimeout;
-  tmr10ms_t linkstatTimeout;
+  char elrsInfo[20] = {};
+  uint8_t titleShowWarn = 0;
+  tmr10ms_t titleShowWarnTimeout = 100;
+  tmr10ms_t devicesRefreshTimeout = 50;
+  tmr10ms_t linkstatTimeout = 100;
 };
-
-// All state in one object: one base address per function
-static struct ElrsState {
-  ParamLoadState paramLoad;
-  UIState ui;
-  LinkStat linkstat;
-  uint8_t allocatedParamsCount;
-  uint8_t devicesLen;
-  uint16_t bufferOffset;
-  DeviceState device;
-  uint8_t *paramData;
-  uint32_t paramDataLen;
-  DisplayState display;
-} st;
-#define paramLoad st.paramLoad
-#define ui st.ui
-#define linkstat st.linkstat
-#define paramData st.paramData
-#define paramDataLen st.paramDataLen
-#define bufferOffset st.bufferOffset
-#define allocatedParamsCount st.allocatedParamsCount
-#define devicesLen st.devicesLen
-#define device st.device
-#define display st.display
+static DisplayState display;
 
 static constexpr uint8_t STRING_LEN_MAX = 15; // without trailing \0
 static event_t currentEvent;
@@ -173,13 +158,16 @@ static constexpr uint8_t PARAM_DEFAULT_OFFSET  = 3;  // offset index for default
 #define EVT_VIRTUAL_NEXT  EVT_KEY_FIRST(KEY_DOWN)
 #define EVT_VIRTUAL_PREV  EVT_KEY_FIRST(KEY_UP)
 
+static constexpr uint8_t RESULT_NONE = 0;
+static constexpr uint8_t RESULT_OK = 2;
+static constexpr uint8_t RESULT_CANCEL = 1;
+
 static void storeParam(Parameter * param);
 static void clearData();
 static void addBackButton();
 static void reloadAllParam();
 static Parameter * getParam(uint8_t line);
 static void paramBackExec(Parameter * param);
-static void elrsStop();
 static void parseDeviceInfoMessage(uint8_t* data);
 static void parseParameterInfoMessage(uint8_t* data, uint8_t length);
 static void parseElrsInfoMessage(uint8_t* data);
@@ -195,7 +183,6 @@ static void luaLcdDrawGauge(coord_t x, coord_t y, coord_t w, coord_t h, int32_t 
 }
 
 static void bufferPush(char * data, uint8_t len) {
-  if (bufferOffset + len > STRING_BUFFER_SIZE) return;
   memcpy(&buffer[bufferOffset], data, len);
   bufferOffset += len;
 }
@@ -207,11 +194,10 @@ static void resetParamData() {
 
 static void crossfireTelemetryCmd(const uint8_t cmd, const uint8_t index, const uint8_t * data, const uint8_t size) {
   // TRACE("crsf cmd %x %x %x", cmd, index, size);
-  uint8_t crsfPushData[60/*max: 3 + size*/];
-  crsfPushData[0] = device.id;
-  crsfPushData[1] = handsetId;
-  crsfPushData[2] = index;
-  memcpy(&crsfPushData[3], data, size);
+  uint8_t crsfPushData[60/*max: 3 + size*/] = { device.id, handsetId, index };
+  for (uint32_t i = 0; i < size; i++) {
+    crsfPushData[3 + i] = data[i];
+  }
   crossfireTelemetryPush(cmd, crsfPushData, 3 + size);
 }
 
@@ -283,35 +269,20 @@ static void storeParam(Parameter * param) {
   memcpy(storedParam, param, sizeof(Parameter));
 }
 
-// An integer as it is on the wire: `size` bytes, high byte first, two's complement
-// for the signed types. Value, min and max of a parameter are all kept that way and
-// read here, so that this is the one place that knows about the sign.
-static int32_t paramGetValue(const uint8_t * data, uint32_t size, uint32_t type = TYPE_UINT8) {
-  uint32_t result = 0;
-  while (size--) {
-    result = (result << 8) + *data++;
+static int32_t paramGetValue(uint8_t * data, uint8_t size) {
+  int32_t result = 0;
+  for (uint32_t i = 0; i < size; i++) {
+    result = (result << 8) + data[i];
   }
-  if (type == TYPE_INT8) return (int8_t)result;
-  if (type == TYPE_INT16) return (int16_t)result;
   return result;
 }
 
-static int32_t paramGetValue(Parameter * param) {
-  return paramGetValue(param->value, param->size, param->type);
-}
-
-static void paramSetValue(Parameter * param, int32_t value) {
-  for (uint32_t i = param->size; i--; value >>= 8) {
-    param->value[i] = value; // the low byte is the last one
-  }
-}
-
 static int32_t paramGetMin(Parameter * param) {
-  return paramGetValue(&buffer[param->offset + param->nameLength + (0 * param->size)], param->size, param->type);
+  return paramGetValue(&buffer[param->offset + param->nameLength + (0 * param->size)], param->size);
 }
 
 static int32_t paramGetMax(Parameter * param) {
-  return paramGetValue(&buffer[param->offset + param->nameLength + (1 * param->size)], param->size, param->type);
+  return paramGetValue(&buffer[param->offset + param->nameLength + (1 * param->size)], param->size);
 }
 
 /**
@@ -377,10 +348,22 @@ static void unitDisplay(Parameter * param, uint8_t y, uint16_t offset) {
 }
 
 static void paramIntegerDisplay(Parameter *param, uint8_t y, uint8_t attr) {
+  int32_t value = param->value;
+  // paramGetValue() returns the raw big-endian accumulation, so only the
+  // signed types need sign-extension here. The UINT8/UINT16 casts in the
+  // original chain were no-ops (value already fits), and for the non-extended
+  // build the int16_t union member is already sign-extended on promotion.
+  if (param->type == TYPE_INT8) {
+    value = (int8_t)value;
+  }
+#if defined(CRSF_EXTENDED_TYPES)
+  else if (param->type == TYPE_INT16) {
+    value = (int16_t)value;
+  }
+#endif
   uint32_t unitOffset = param->offset + param->nameLength + (PARAM_VALUE_SIZE_MULT * param->size);
   if (param->type == TYPE_FLOAT) {
 #if defined(CRSF_EXTENDED_TYPES)
-    unitOffset += param->size; // the default value is in the buffer too
     uint8_t prec = buffer[unitOffset];
     if (prec > 0) {
       attr |= (prec == 1 ? PREC1 : PREC2);
@@ -390,14 +373,18 @@ static void paramIntegerDisplay(Parameter *param, uint8_t y, uint8_t attr) {
     return;
 #endif
   }
-  lcdDrawNumber(COL2, y, paramGetValue(param), attr);
+  lcdDrawNumber(COL2, y, value, attr);
   unitDisplay(param, y, unitOffset);
 }
 
-static void findSelectRange(const uint8_t * data, uint8_t & minVal, uint8_t & maxVal) {
+static uint8_t findSelectMinValue(const uint8_t * data) {
   uint8_t min = 0;
+  while (data[min] == ';') min++;
+  return min;
+}
+
+static uint8_t findSelectValuesCount(const uint8_t * data) {
   uint8_t count = 0;
-  while (*data == ';') { min++; data++; }
   while (*data) {
     if (*data == ';') {
       data++;
@@ -406,8 +393,7 @@ static void findSelectRange(const uint8_t * data, uint8_t & minVal, uint8_t & ma
     count++;
     while (*data && *data != ';') data++;
   }
-  minVal = min;
-  maxVal = min + count - 1;
+  return count;
 }
 
 static void paramIntegerLoad(Parameter * param, uint8_t * data, uint8_t offset) {
@@ -439,11 +425,11 @@ static void paramIntegerLoad(Parameter * param, uint8_t * data, uint8_t offset) 
     optionsLen = strlen((char*)&data[offset]) + 1; // + \0
   }
   
-  memcpy(param->value, &data[offset + optionsLen], valueSize);
+  param->value = paramGetValue(&data[offset + optionsLen], valueSize);
   
   if (param->type == TYPE_SELECT) {
-    uint8_t minVal, maxVal;
-    findSelectRange(&data[offset], minVal, maxVal);
+    uint8_t minVal = findSelectMinValue(&data[offset]);
+    uint8_t maxVal = minVal + findSelectValuesCount(&data[offset]) - 1;
     bufferPush((char*)&minVal, 1);
     bufferPush((char*)&maxVal, 1);
     bufferPush((char*)&data[offset], optionsLen);
@@ -484,7 +470,11 @@ static void paramStringSave(Parameter * param) {
 }
 
 static void paramMultibyteSave(Parameter * param) {
-  crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, param->id, param->value, param->size);
+  uint8_t data[4];
+  for (uint32_t i = 0; i < param->size; i++) {
+      data[i] = (uint8_t)((param->value >> (8 * i)) & 0xFF);
+    }
+  crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, param->id, (uint8_t *)&data, param->size);
 }
 
 static bool getSelectedOption(char * option, char * options, const uint8_t value) {
@@ -503,8 +493,8 @@ static bool getSelectedOption(char * option, char * options, const uint8_t value
 static void paramTextSelectionDisplay(Parameter * param, uint8_t y, uint8_t attr) {
   const uint32_t optionsOffset = param->offset + param->nameLength + 2 /* min, max */;
   const uint32_t optionsLen = strlen((char*)&buffer[optionsOffset]);
-  char option[32];
-  if (!getSelectedOption(option, (char*)&buffer[optionsOffset], param->value[0])) {
+  char option[24];
+  if (!getSelectedOption(option, (char*)&buffer[optionsOffset], param->value)) {
     option[0] = 'E';
     option[1] = 'R';
     option[2] = 'R';
@@ -517,20 +507,7 @@ static void paramTextSelectionDisplay(Parameter * param, uint8_t y, uint8_t attr
 static void paramFolderOpen(Parameter * param) {
   ui.lineIndex = 1;
   ui.pageOffset = 0;
-  paramLoad.parentFolderId = paramLoad.currentFolderId;
   paramLoad.currentFolderId = param->id;
-  // Remember the opened folder name so the title bar can show it instead of the
-  // device name. Copy it now: clearData() below wipes the shared name buffer.
-  if (param->type == TYPE_DEVICES_FOLDER) {
-    strcpy(display.folderName, "Other Devices");
-  } else if (param->type == TYPE_FOLDER && param->nameLength > 0) {
-    uint8_t n = param->nameLength;
-    if (n > sizeof(display.folderName) - 1) n = sizeof(display.folderName) - 1;
-    memcpy(display.folderName, &buffer[param->offset], n);
-    display.folderName[n] = '\0';
-  } else {
-    display.folderName[0] = '\0';
-  }
   reloadAllParam();
   if (param->type == TYPE_FOLDER) { // guard because it is reused for devices
     paramLoad.id = param->id + 1; // UX hack: start loading from first folder item to fetch it faster
@@ -545,53 +522,51 @@ static void paramFolderDeviceOpen(Parameter * param) {
   paramFolderOpen(param);
 }
 
+static void noopLoad(Parameter * param, uint8_t * data, uint8_t offset) {}
+static void noopSave(Parameter * param) {}
 
 static void paramCommandLoad(Parameter * param, uint8_t * data, uint8_t offset) {
+  param->status = data[offset];
   param->timeout = data[offset+1];
   param->infoOffset = offset+2; // do not copy info, access directly
-  param->status = data[offset]; // publish status last; menusTask owns closing ui.paramPopup
+  if (param->status == STATUS_READY) {
+    ui.paramPopup = nullptr;
+  }
 }
 
 static void paramCommandSave(Parameter * param) {
   if (param->status < STATUS_CONFIRM) {
     param->status = STATUS_START;
+    crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, param->id, param->status);
+    ui.paramPopup = param;
+    ui.paramPopup->lastStatus = STATUS_READY;
     paramLoad.timeout = getTime() + param->timeout;
-    ui.paramPopup = param; // publish before sending so fast replies see active popup
-    crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, param->id, STATUS_START);
   }
 }
 
 static void paramUnifiedDisplay(Parameter * param, uint8_t y, uint8_t attr) {
-  attr |= BOLD;
-  if (param->type == TYPE_DEVICES_FOLDER) {
-    lcdDrawText(COL1, y, "> Other Devices", attr);
-    return;
-  }
+  uint8_t textIndent = COL1 + 9;
+  char tmp[28];
+  char * tmpString = tmp;
   if (param->type == TYPE_FOLDER) {
-    lcdDrawText(COL1, y, "> ", attr);
+    *tmpString++ = '>';
+    *tmpString++ = ' ';
+    strAppend(tmpString, (char *)&buffer[param->offset], param->nameLength);
+    textIndent = COL1;
+  } else if (param->type == TYPE_DEVICES_FOLDER) {
+    strAppend(tmpString, "> Other Devices");
+    textIndent = COL1;
   } else { // CMD || DEVICE || BACK
-    lcdDrawChar(COL1 + 9, y, '[', attr);
+    *tmpString++ = '[';
+    if (param->type == TYPE_BACK) tmpString = strAppend(tmpString, "----BACK----");
+    else tmpString = strAppend(tmpString, (char *)&buffer[param->offset], param->nameLength);
+    *tmpString++ = ']';
+    *tmpString = '\0';
   }
-  if (param->type == TYPE_BACK) // at root it exits the tool
-    lcdDrawText(lcdNextPos, y, paramLoad.currentFolderId ? "----BACK----" : "----EXIT----", attr);
-  else
-    lcdDrawSizedText(lcdNextPos, y, (char *)&buffer[param->offset], param->nameLength, attr);
-  if (param->type != TYPE_FOLDER)
-    lcdDrawChar(lcdNextPos, y, ']', attr);
+  lcdDrawText(textIndent, y, tmp, attr | BOLD);
 }
 
 static void paramBackExec(Parameter * param = 0) {
-  uint8_t up = paramLoad.parentFolderId;
-  if (paramLoad.currentFolderId != 0 && up != 0) {
-    // Ascend one level. Parent of `up` and its name are unknown until its own
-    // entry is seen during the rescan (see parseParameterInfoMessage).
-    paramLoad.currentFolderId = up;
-    paramLoad.parentFolderId = 0;
-    display.folderName[0] = '\0';
-    reloadAllParam();
-    clearData();
-    return;
-  }
   paramLoad.currentFolderId = 0;
   reloadAllParam();
   devicesLen = 0;
@@ -653,34 +628,32 @@ static void parseDeviceInfoMessage(uint8_t* data) {
   }
 }
 
-// Dispatch by type
-static void paramLoadByType(Parameter * param, uint8_t * data, uint8_t offset) {
-  uint32_t type = param->type;
-  if (type <= TYPE_SELECT) paramIntegerLoad(param, data, offset);
-  else if (type == TYPE_STRING) paramStringLoad(param, data, offset);
-  else if (type == TYPE_INFO) paramInfoLoad(param, data, offset);
-  else if (type == TYPE_COMMAND) paramCommandLoad(param, data, offset);
-}
+// Function table: types 0-8 (UINT8 through FLOAT) use index 0
+static const ParamFunctions functions[] = {
+  { .load=paramIntegerLoad, .save=paramMultibyteSave, .display=paramIntegerDisplay },    // 0: UINT8/INT8/UINT16/INT16/FLOAT
+  // { .load=paramIntegerLoad, .save=paramMultibyteSave, .display=paramIntegerDisplay }, // INT8(1)
+  // { .load=paramIntegerLoad, .save=paramMultibyteSave, .display=paramIntegerDisplay }, // UINT16(2)
+  // { .load=paramIntegerLoad, .save=paramMultibyteSave, .display=paramIntegerDisplay }, // INT16(3)
+  // { .load=noopLoad, .save=noopSave, .display=noopDisplay },
+  // { .load=noopLoad, .save=noopSave, .display=noopDisplay },
+  // { .load=noopLoad, .save=noopSave, .display=noopDisplay },
+  // { .load=noopLoad, .save=noopSave, .display=noopDisplay },
+  // { .load=paramFloatLoad, .save=paramMultibyteSave, .display=paramIntegerDisplay }, // FLOAT(8)
+  { .load=paramIntegerLoad, .save=paramMultibyteSave, .display=paramTextSelectionDisplay }, // 9: SELECT
+  { .load=paramStringLoad, .save=paramStringSave, .display=paramStringDisplay },          // 10: STRING
+  { .load=noopLoad, .save=paramFolderOpen, .display=paramUnifiedDisplay },                // 11: FOLDER
+  { .load=paramInfoLoad, .save=noopSave, .display=paramStringDisplay },                  // 12: INFO
+  { .load=paramCommandLoad, .save=paramCommandSave, .display=paramUnifiedDisplay },       // 13: COMMAND
+  { .load=noopLoad, .save=paramBackExec, .display=paramUnifiedDisplay },                 // 14: BACK
+  { .load=noopLoad, .save=paramDeviceIdSelect, .display=paramUnifiedDisplay },           // 15: DEVICE
+  { .load=noopLoad, .save=paramFolderDeviceOpen, .display=paramUnifiedDisplay },         // 16: DEVICES_FOLDER
+};
 
-static void paramSaveByType(Parameter * param) {
-  switch (param->type) {
-    case TYPE_STRING: paramStringSave(param); break;
-    case TYPE_FOLDER: paramFolderOpen(param); break;
-    case TYPE_INFO: break;
-    case TYPE_COMMAND: paramCommandSave(param); break;
-    case TYPE_BACK: if (paramLoad.currentFolderId == 0) elrsStop(); else paramBackExec(param); break;
-    case TYPE_DEVICE: paramDeviceIdSelect(param); break;
-    case TYPE_DEVICES_FOLDER: paramFolderDeviceOpen(param); break;
-    default: if (param->type <= TYPE_SELECT) paramMultibyteSave(param); break;
-  }
-}
-
-static void paramDisplayByType(Parameter * param, uint8_t y, uint8_t attr) {
-  uint32_t type = param->type;
-  if (type < TYPE_SELECT) paramIntegerDisplay(param, y, attr);
-  else if (type == TYPE_SELECT) paramTextSelectionDisplay(param, y, attr);
-  else if (type == TYPE_STRING || type == TYPE_INFO) paramStringDisplay(param, y, attr);
-  else paramUnifiedDisplay(param, y, attr);
+static const ParamFunctions getFunctions(uint32_t type) {
+  // Types 0-8 all use the integer function set
+  if (type <= TYPE_FLOAT) return functions[0];
+  // Types 9-16 map to functions[1-8]
+  return functions[type - 8];
 }
 
 static void parseParameterInfoMessage(uint8_t* data, uint8_t length) {
@@ -707,10 +680,6 @@ static void parseParameterInfoMessage(uint8_t* data, uint8_t length) {
   paramLoad.expectedChunks = chunksRemain - 1;
 
   if (paramDataLen == 0 && data[5] != paramLoad.currentFolderId) {
-    if (paramLoad.id == paramLoad.currentFolderId) { // opened folder's own entry
-      paramLoad.parentFolderId = data[5];
-      strncpy(display.folderName, (char*)&data[7], sizeof(display.folderName) - 1);
-    }
     if (paramLoad.id == paramLoad.expectedCount) {
       paramLoad.allLoaded = 1;
     }
@@ -752,7 +721,7 @@ static void parseParameterInfoMessage(uint8_t* data, uint8_t length) {
         param->offset = bufferOffset;
         bufferPush((char*)&paramData[2], param->nameLength);
       }
-      paramLoadByType(param, paramData, 2 + nameLen + 1);
+      getFunctions(param->type).load(param, paramData, 2 + nameLen + 1);
       storeParam(param);
     }
 
@@ -764,7 +733,7 @@ static void parseParameterInfoMessage(uint8_t* data, uint8_t length) {
       }
       paramLoad.timeout = getTime() + 200;
     } else {
-      paramLoad.timeout = getTime() + param->timeout;
+      paramLoad.timeout = getTime() + ui.paramPopup->timeout;
     }
     resetParamData();
   }
@@ -801,20 +770,21 @@ static void refreshNextCallback(uint8_t command, uint8_t* data, uint8_t length) 
   }
 
   if (ui.btnState == BTN_NONE && paramLoad.allLoaded) {
-    if (paramLoad.currentFolderId == 0 && devicesLen > 1) addOtherDevicesButton();
-    addBackButton(); // [----EXIT----] at root, [----BACK----] in folders
+    if (paramLoad.currentFolderId == 0) {
+      if (devicesLen > 1) addOtherDevicesButton();
+    } else {
+      addBackButton();
+    }
   }
 }
 
 static void refreshNext() {
   tmr10ms_t time = getTime();
   
-  Parameter * popup = ui.paramPopup;
-  if (popup != nullptr) {
-    uint8_t status = popup->status;
-    if (time > paramLoad.timeout && status != STATUS_CONFIRMATION_NEEDED && status != STATUS_READY) {
-      crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, popup->id, STATUS_POLL);
-      paramLoad.timeout = time + popup->timeout;
+  if (ui.paramPopup != nullptr) {
+    if (time > paramLoad.timeout && ui.paramPopup->status != STATUS_CONFIRMATION_NEEDED) {
+      crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, ui.paramPopup->id, STATUS_POLL);
+      paramLoad.timeout = time + ui.paramPopup->timeout;
     }
   } else if (time > display.devicesRefreshTimeout && paramLoad.expectedCount < 1) {
     display.devicesRefreshTimeout = time + 100; // 1s
@@ -854,18 +824,10 @@ static void lcd_title() {
   if (paramLoad.allLoaded != 1 && paramLoad.expectedCount > 0) {
     luaLcdDrawGauge(0, 1, COL2, BAR_HEIGHT, paramLoad.id, paramLoad.expectedCount);
   } else {
-    const char* textToDisplay;
-    if (display.titleShowWarn) {
-      textToDisplay = display.elrsInfo;
-    } else if (paramLoad.currentFolderId != 0) {
-      // Inside a (possibly nested) folder: show its name instead of the device name.
-      // currentFolderId always holds the deepest opened folder, so this works at any
-      // folder depth; backing out resets it to 0 and the device name is shown again.
-      textToDisplay = display.folderName[0] ? display.folderName : device.name;
-    } else {
-      textToDisplay = (paramLoad.allLoaded == 1) ? device.name : TR_EXTERNALRF; // "External TX..."
-    }
-    lcdDrawSizedText(COL1, 0, textToDisplay, 20, INVERS);
+    const char* textToDisplay = display.titleShowWarn ? display.elrsInfo :
+                            (paramLoad.allLoaded == 1) ? device.name : TR_EXTERNALRF; // "External TX...";
+    uint8_t textLen = display.titleShowWarn ? 20 : 20;
+    lcdDrawSizedText(COL1, 0, textToDisplay, textLen, INVERS);
   }
 }
 
@@ -926,7 +888,7 @@ static void handleDevicePageEvent(event_t event) {
           paramLoad.timeout = getTime() + 20;
           // Also push the next bad/good update further out
           display.linkstatTimeout = paramLoad.timeout + 100;
-          paramSaveByType(param);
+          getFunctions(param->type).save(param);
           if (param->type < TYPE_FOLDER) {
             // For editable param types
             // Reload all editable fields at the same level
@@ -947,7 +909,7 @@ static void handleDevicePageEvent(event_t event) {
 //      incrParam(-1);
 //    }
     // smaller but missing step support (FLOAT)
-    paramSetValue(param, checkIncDec(event, paramGetValue(param), paramGetMin(param), paramGetMax(param), 0));
+    param->value = checkIncDec(event, param->value, paramGetMin(param), paramGetMax(param), 0);
   } else {
     if (event == EVT_VIRTUAL_NEXT) {
       selectParam(1);
@@ -977,80 +939,148 @@ static void runDevicePage(event_t event) {
       if (param->type < TYPE_FOLDER || param->type == TYPE_INFO) { // if not folder, command, or back
         lcdDrawSizedText(COL1, y * TEXT_SIZE + TEXT_YOFFSET, (char *)&buffer[param->offset], param->nameLength, 0);
       }
-      paramDisplayByType(param, y * TEXT_SIZE + TEXT_YOFFSET, attr);
+      getFunctions(param->type).display(param, y * TEXT_SIZE + TEXT_YOFFSET, attr);
     }
   }
+}
+
+static uint8_t popupCompat(event_t event) {
+  showMessageBox((char *)&paramData[ui.paramPopup->infoOffset]);
+  lcdDrawText(WARNING_LINE_X, WARNING_LINE_Y+4*FH+2, STR_POPUPS_ENTER_EXIT);
+
+  if (event == EVT_VIRTUAL_EXIT) {
+    return RESULT_CANCEL;
+  } else if (event == EVT_VIRTUAL_ENTER) {
+    return RESULT_OK;
+  }
+  return RESULT_NONE;
 }
 
 static void runPopupPage(event_t event) {
-  Parameter * popup = ui.paramPopup;
-
   if (event == EVT_VIRTUAL_EXIT) {
-    ui.paramPopup = nullptr;
-    popup->status = STATUS_READY;
+    crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, ui.paramPopup->id, STATUS_CANCEL);
     paramLoad.timeout = getTime() + 200;
-    crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, popup->id, STATUS_CANCEL);
-    return;
   }
 
-  uint8_t status = popup->status;
-  if (status == STATUS_READY) {
+  uint8_t result = RESULT_NONE;
+  if (ui.paramPopup->status == STATUS_READY && ui.paramPopup->lastStatus != STATUS_READY) { // stopped
+    reloadAllParam();
     ui.paramPopup = nullptr;
-    return;
-  }
-
-  if (status == STATUS_CONFIRMATION_NEEDED || status == STATUS_PROGRESS) {
-    showMessageBox((char *)&paramData[popup->infoOffset]);
-    lcdDrawText(WARNING_LINE_X, WARNING_LINE_Y+4*FH+2, STR_POPUPS_ENTER_EXIT);
-    if (status == STATUS_CONFIRMATION_NEEDED && event == EVT_VIRTUAL_ENTER) {
-      popup->status = STATUS_CONFIRM;
-      paramLoad.timeout = getTime() + popup->timeout; // we are expecting an immediate response
-      crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, popup->id, STATUS_CONFIRM);
+  } else if (ui.paramPopup->status == STATUS_CONFIRMATION_NEEDED) {
+    result = popupCompat(event);
+    ui.paramPopup->lastStatus = ui.paramPopup->status;
+    if (result == RESULT_OK) {
+      crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, ui.paramPopup->id, STATUS_CONFIRM);
+      paramLoad.timeout = getTime() + ui.paramPopup->timeout; // we are expecting an immediate response
+      ui.paramPopup->status = STATUS_CONFIRM;
+    } else if (result == RESULT_CANCEL) {
+      ui.paramPopup = nullptr;
+    }
+  } else if (ui.paramPopup->status == STATUS_PROGRESS) {
+    result = popupCompat(event);
+    ui.paramPopup->lastStatus = ui.paramPopup->status;
+    if (result == RESULT_CANCEL) {
+      crossfireTelemetryCmd(CRSF_FRAMETYPE_PARAMETER_WRITE, ui.paramPopup->id, STATUS_CANCEL);
+      paramLoad.timeout = getTime() + ui.paramPopup->timeout;
+      ui.paramPopup = nullptr;
     }
   }
 }
 
-// Leaves the tool. Its state is reset when it starts, see elrsRun().
-static void elrsStop() {
+void elrsStop() {
   registerCrossfireTelemetryCallback(nullptr);
+  // reloadAllParam();
+  paramBackExec();
+  ui.paramPopup = nullptr;
+  device.id = 0xEE;
   globalData.cToolRunning = 0;
+  clearData();
   popMenu();
 }
 
-void elrsRun(event_t event) {
-
-  if (!isModuleCrossfire(EXTERNAL_MODULE)) {
-    crsfNotEnabledPopup(event);
-    return;
+#if defined(PCBI6S) && defined(I6S_DIAG)
+extern volatile uint16_t i6sTxCnt, i6sTcCnt, i6sRxCnt;
+#if defined(CRSF_PIN_PA10)
+#define I6S_PN 10
+#else
+#define I6S_PN 9
+#endif
+static uint32_t i6sPad[3];
+static void i6sPadTest() {
+  const uint32_t sh = I6S_PN * 2, m = 3u << sh, bit = 1u << I6S_PN;
+  uint32_t svM = GPIOA->MODER, svP = GPIOA->PUPDR;
+  uint32_t lv = 0, n;
+  GPIOA->MODER = svM & ~m;                       // input, floating
+  GPIOA->PUPDR = svP & ~m;
+  for (n = 0; n < 2000; n++) __NOP();
+  lv = (GPIOA->IDR & bit) ? 4 : 0;
+  GPIOA->PUPDR = (svP & ~m) | (2u << sh);        // pull-down
+  for (n = 0; n < 2000; n++) __NOP();
+  lv |= (GPIOA->IDR & bit) ? 2 : 0;
+  GPIOA->PUPDR = (svP & ~m) | (1u << sh);        // pull-up
+  for (n = 0; n < 2000; n++) __NOP();
+  lv |= (GPIOA->IDR & bit) ? 1 : 0;
+  // rise time: drive low, release with pull-up, count until high
+  GPIOA->BRR = bit; GPIOA->MODER = (svM & ~m) | (1u << sh);
+  for (n = 0; n < 2000; n++) __NOP();
+  GPIOA->MODER = svM & ~m;
+  for (n = 0; n < 60000; n++) if (GPIOA->IDR & bit) break;
+  uint32_t rise = n;
+  // fall time: drive high, release with pull-down, count until low
+  GPIOA->PUPDR = (svP & ~m) | (2u << sh);
+  GPIOA->BSRR = bit; GPIOA->MODER = (svM & ~m) | (1u << sh);
+  for (n = 0; n < 2000; n++) __NOP();
+  GPIOA->MODER = svM & ~m;
+  for (n = 0; n < 60000; n++) if (!(GPIOA->IDR & bit)) break;
+  uint32_t fall = n;
+  GPIOA->PUPDR = svP; GPIOA->MODER = svM;
+  i6sPad[0] = lv; i6sPad[1] = rise; i6sPad[2] = fall;
+}
+static void i6sDiag() {
+  static char b[24];
+  static uint8_t cnt;
+  if ((cnt++ & 63) == 0) i6sPadTest();
+  {
+    for (int i = 0; i < 3; i++) {
+      for (int k = 0; k < 4; k++) b[i * 5 + k] = "0123456789ABCDEF"[(i6sPad[i] >> (12 - 4 * k)) & 15];
+      b[i * 5 + 4] = ' ';
+    }
+    b[15] = 0;
+    lcdDrawSolidFilledRect(0, 40, LCD_W, 8);
+    lcdDrawText(0, 40, b, INVERS);
   }
+  uint32_t v[6] = { (uint32_t)(telemetryProtocol << 8 | moduleState[EXTERNAL_MODULE].protocol), i6sTxCnt, i6sTcCnt,
+    i6sRxCnt, USART1->ISR & 0xFFFF, DMA1_Channel3->CNDTR & 0xFFFF };
+  USART1->ICR = 0x0F; // clear PE/FE/NF/ORE so they show fresh events
+  for (int r = 0; r < 2; r++) {
+    for (int i = 0; i < 3; i++) {
+      for (int k = 0; k < 4; k++) b[i * 5 + k] = "0123456789ABCDEF"[(v[r * 3 + i] >> (12 - 4 * k)) & 15];
+      b[i * 5 + 4] = ' ';
+    }
+    b[15] = 0;
+    lcdDrawSolidFilledRect(0, 48 + 8 * r, LCD_W, 8);
+    lcdDrawText(0, 48 + 8 * r, b, INVERS);
+  }
+}
+#endif
 
-  if (crossfireTelemetryCallback == nullptr) {
-    paramLoad.currentFolderId = 0;
-    paramBackExec();
-    ui.paramPopup = nullptr;
-    device.id = 0xEE;
-    if (ui.lineIndex == 0) ui.lineIndex = 1;
-    clearData();
-    paramData = buffer; // as resetParamData(): bufferOffset and paramDataLen are 0 here
+void elrsRun(event_t event) {
+  if (globalData.cToolRunning == 0) {
     globalData.cToolRunning = 1;
-    // What used to be the static initializers (83 of the firmware's 104 bytes of .data)
-    device.id = 0xEE;
-    if (ui.lineIndex == 0) ui.lineIndex = 1;
-    paramLoad.id = 1;
-    resetParamData();
     registerCrossfireTelemetryCallback(refreshNextCallback);
   }
 
   if (event == EVT_KEY_LONG(KEY_EXIT)) {
     elrsStop();
-  } else {
+  } else { 
     if (ui.paramPopup != nullptr) {
       runPopupPage(event);
-      event = 0; // consumed by popup
-    }
-    if (ui.paramPopup == nullptr) {
+    } else {
       runDevicePage(event);
     }
     refreshNext();
+#if defined(PCBI6S) && defined(I6S_DIAG)
+    i6sDiag();
+#endif
   }
 }

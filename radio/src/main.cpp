@@ -19,9 +19,6 @@
  */
 
 #include "opentx.h"
-#if defined(USB_LOGS)
-#include "usb_logs.h"
-#endif
 
 uint8_t currentSpeakerVolume = VOLUME_LEVEL_MAX;
 uint8_t requiredSpeakerVolume = VOLUME_LEVEL_MAX;
@@ -30,6 +27,11 @@ uint8_t requiredBacklightBright = 0;
 uint8_t mainRequestFlags = 0;
 
 #if defined(STM32)
+#if defined(PCBI6S)
+static const char i6sUsbNone[] = "None";
+static const char i6sUsbBoot[] = "Bootloader";
+static uint8_t i6sUsbSkip = 0;
+#endif
 void onUSBConnectMenu(const char *result)
 {
 #if defined(USB_MSD)
@@ -41,6 +43,17 @@ void onUSBConnectMenu(const char *result)
   if (result == STR_USB_JOYSTICK) {
     setSelectedUsbMode(USB_JOYSTICK_MODE);
   }
+#if defined(PCBI6S)
+  else if (result == STR_EXIT || result == i6sUsbNone) {
+    i6sUsbSkip = 1;   // charge only: leave USB alone until the cable is removed
+  }
+  else if (result == i6sUsbBoot) {
+    // restart straight into the chip's ROM bootloader (USB DFU); see Reset_Handler
+    __disable_irq();
+    *(volatile uint32_t *)0x20003FF0 = 0xB007DF11;
+    NVIC_SystemReset();
+  }
+#endif
 #if defined(USB_SERIAL)
   else if (result == STR_USB_SERIAL) {
     setSelectedUsbMode(USB_SERIAL_MODE);
@@ -52,12 +65,46 @@ void onUSBConnectMenu(const char *result)
 void handleUsbConnection()
 {
 #if defined(STM32) && !defined(SIMU)
+#if defined(USB_MSD) && defined(PCBI6S)
+  // The i6S has no VBUS sensing: while USB is running the plug check always answers "plugged".
+  // Unplugging the cable makes the bus go idle (USB suspend); if that lasts a second in storage
+  // mode, restart the radio cleanly instead of staying frozen on the home screen.
+  {
+    extern volatile uint8_t usbSuspended;
+    extern volatile uint16_t usbSuspendStart;
+    if (usbStarted() && usbSuspended &&
+        (uint16_t)((uint16_t)get_tmr10ms() - usbSuspendStart) > 100) {
+      usbStop();
+      usbSuspended = 0;
+      // usbStop() only masks the interrupt: power the USB macrocell down and drop the D+ pull-up,
+      // otherwise the D-/D+ pins keep reading as "plugged" and the mode pop-up comes straight back
+      *(volatile uint32_t *)(0x40005C00 + 0x40) = 0x03;  // USB->CNTR = FRES | PDWN
+      *(volatile uint32_t *)(0x40005C00 + 0x58) = 0;     // USB->BCDR: DPPU off
+      { extern void usbDetectReset(); usbDetectReset(); }  // the old "plugged" debounce state is stale
+      if (getSelectedUsbMode() == USB_MASS_STORAGE_MODE) {
+        NVIC_SystemReset();
+      }
+      else {
+        // joystick: nothing was paused, just forget the mode so the next plug asks again
+        setSelectedUsbMode(USB_UNSELECTED_MODE);
+      }
+    }
+  }
+#endif
+#if defined(PCBI6S)
+  if (i6sUsbSkip) {
+    if (!usbStarted() && !usbPlugged()) i6sUsbSkip = 0;   // cable removed: ask again next time
+  }
+  else
+#endif
   if (!usbStarted() && usbPlugged()) {
     if (getSelectedUsbMode() == USB_UNSELECTED_MODE) {
       if (g_eeGeneral.USBMode == USB_UNSELECTED_MODE && popupMenuItemsCount == 0) {
         POPUP_MENU_TITLE(STR_SELECT_MODE);
 #if defined(USB_SERIAL)
         POPUP_MENU_START(onUSBConnectMenu, 3, STR_USB_JOYSTICK, STR_USB_MASS_STORAGE, STR_USB_SERIAL);
+#elif defined(PCBI6S)
+        POPUP_MENU_START(onUSBConnectMenu, 4, STR_USB_JOYSTICK, STR_USB_MASS_STORAGE, i6sUsbNone, i6sUsbBoot);
 #else
         POPUP_MENU_START(onUSBConnectMenu, 2, STR_USB_JOYSTICK, STR_USB_MASS_STORAGE);
 #endif
@@ -69,10 +116,11 @@ void handleUsbConnection()
     else {
       #if !defined(PCBI6X) || defined(USB_MSD)
       if (getSelectedUsbMode() == USB_MASS_STORAGE_MODE) {
-        #if defined(PCBI6X_ELRS) || defined(PCBI6X_ELRS_BIND)
-        // reusableBuffer is the USB sector buffer from now on: the callback of the ELRS
-        // tool must not write to it. The menus do not run again, see perMain().
-        registerCrossfireTelemetryCallback(nullptr);
+        #if defined(PCBI6X_ELRS)
+        extern void elrsStop();
+        // elrsStop() pops a menu level: only valid while the ELRS tool is open,
+        // otherwise it underflows the menu stack and the UI stays dead after unplugging
+        if (globalData.cToolRunning) elrsStop();
         #endif
         opentxClose(false);
         usbPluggedIn();
@@ -83,20 +131,17 @@ void handleUsbConnection()
   }
 
   if (usbStarted() && !usbPlugged()) {
-#if !defined(PCBI6X) // not used codepath since we cannot detect disconnect
     usbStop();
-    #if defined(USB_MSD)
+    #if !defined(PCBI6X) || defined(USB_MSD)
     if (getSelectedUsbMode() == USB_MASS_STORAGE_MODE) {
       opentxResume();
     }
     #endif
     setSelectedUsbMode(USB_UNSELECTED_MODE);
-#endif
   }
 #endif // defined(STM32) && !defined(SIMU)
 }
 
-#if defined(AUDIO)
 void checkSpeakerVolume()
 {
   if (currentSpeakerVolume != requiredSpeakerVolume) {
@@ -106,7 +151,6 @@ void checkSpeakerVolume()
 #endif
   }
 }
-#endif
 
 #if defined(EEPROM)
 void checkEeprom()
@@ -407,9 +451,7 @@ void guiMain(event_t evt)
     }
   }
 
-  DEBUG_TIMER_START(debugTimerLcdRefresh);
   lcdRefresh();
-  DEBUG_TIMER_STOP(debugTimerLcdRefresh);
 }
 #endif
 
@@ -417,7 +459,14 @@ void perMain()
 {
   DEBUG_TIMER_START(debugTimerPerMain1);
 
-#if defined(AUDIO)
+#if defined(DFPLAYER)
+  // here instead of audioTask
+  // before checkSpeakerVolume because it is more important to play file
+  // than to set volume
+  dfplayerWakeup();
+#endif
+
+#if defined(AUDIO) || defined(DFPLAYER)
   checkSpeakerVolume();
 #endif
 
@@ -427,15 +476,6 @@ void perMain()
     logsWrite();
     #endif
   }
-#if defined(USB_LOGS)
-  else if (getSelectedUsbMode() == USB_SERIAL_MODE && g_eeGeneral.usbSerialMode == USB_SERIAL_MODE_LOGS) {
-    usbLogsWrite();
-  }
-#endif
-
-#if defined(CLI)
-  handleCli();
-#endif
 
   handleUsbConnection();
 

@@ -249,6 +249,17 @@ int16_t editGVarFieldValue(coord_t x, coord_t y, int16_t value, int16_t min, int
 
 void gvarWeightItem(coord_t x, coord_t y, MixData * md, LcdFlags attr, event_t event);
 
+// i6S: hold ENTER on a selected field to put it back to its default value
+#define I6_RESET_DEFAULT(event, attr, assign) \
+  if ((attr) && (event) == EVT_KEY_LONG(KEY_ENTER)) { \
+    assign; \
+    s_editMode = 0; \
+    killEvents(event); \
+    event = 0; \
+    storageDirty(EE_MODEL); \
+    AUDIO_WARNING1(); \
+  }
+
 #if defined(GVARS)
 #define displayGVar(x, y, v, min, max) GVAR_MENU_ITEM(x, y, v, min, max, 0, 0, 0)
 #else

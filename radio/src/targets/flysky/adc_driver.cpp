@@ -55,7 +55,7 @@ const int8_t ana_direction[NUM_ANALOGS] = {ADC_DIR_CH4, ADC_DIR_CH3, ADC_DIR_CH2
 #if defined (FLYSKY_GIMBAL)
 const uint8_t ana_mapping[NUM_ANALOGS] =  {0, 1, 2, 3, 6, 7, 4, 5, 8, 9, 10};
 #else
-const uint8_t ana_mapping[NUM_ANALOGS] = {3, 2, 1, 0, 6, 7, 4, 5, 8, 9, 10};
+const uint8_t ana_mapping[NUM_ANALOGS] = {3, 2, 1, 0, 6, 7, 4, 5, 8, 9, 10}; // logical 4,5 = pots VRA/VRB (ADC6/7)
 #endif // FLYSKY_GIMBAL                   
 #endif // SIMU
 
@@ -74,102 +74,143 @@ uint16_t adcValues[NUM_ANALOGS] __DMA;
 
 void adcInit()
 {
-  // init gpio
-  LL_GPIO_InitTypeDef gpio_init; // = {0};
+#if defined(PCBI6S)
+  // The i6S MCU (APM32) only came up reliably on the default asynchronous HSI14 ADC clock
+  RCC->CR2 |= RCC_CR2_HSI14ON;
+  for (volatile uint32_t t = 0; t < 100000 && !(RCC->CR2 & RCC_CR2_HSI14RDY); t++) { }
+  ADC_ClockModeConfig(ADC_MAIN, ADC_ClockMode_AsynClk);
+#else
+  ADC_ClockModeConfig(ADC_MAIN, ADC_ClockMode_SynClkDiv4);
+#endif
 
-  // Set up analog inputs ADC0...ADC7 (PA0...PA7)
+  GPIO_InitTypeDef gpio_init;
+  GPIO_StructInit(&gpio_init);
+
+  // set up analog inputs ADC0...ADC7(PA0...PA7)
   #if defined(FLYSKY_GIMBAL)
-  gpio_init.Pin = LL_GPIO_PIN_4 | LL_GPIO_PIN_5 | LL_GPIO_PIN_6 | LL_GPIO_PIN_7;
+  gpio_init.GPIO_Pin = 0b11110000;
   #else
-  gpio_init.Pin = LL_GPIO_PIN_0 | LL_GPIO_PIN_1 | LL_GPIO_PIN_2 | LL_GPIO_PIN_3 |
-                  LL_GPIO_PIN_4 | LL_GPIO_PIN_5 | LL_GPIO_PIN_6 | LL_GPIO_PIN_7;
+  gpio_init.GPIO_Pin = 0b11111111;
   #endif
 
-  gpio_init.Mode = LL_GPIO_MODE_ANALOG;
-  gpio_init.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(GPIOA, &gpio_init);
+  gpio_init.GPIO_Mode = GPIO_Mode_AN;
+  GPIO_Init(GPIOA, &gpio_init);
 
-  // Set up analog inputs ADC8, ADC9 (PB0, PB1)
-  gpio_init.Pin = LL_GPIO_PIN_0 | LL_GPIO_PIN_1;
-  LL_GPIO_Init(GPIOB, &gpio_init);
+  // set up analog inputs ADC8, ADC9(PB0, PB1)
+  gpio_init.GPIO_Pin = 0b11;
+  // gpio_init.GPIO_Mode = GPIO_Mode_AN;
+  GPIO_Init(GPIOB, &gpio_init);
 
-  // Battery voltage input on PC0 (ADC10)
-  gpio_init.Pin = LL_GPIO_PIN_0;
-  LL_GPIO_Init(GPIOC, &gpio_init);
+  // battery voltage is on PC0(ADC10)
+  gpio_init.GPIO_Pin = 0b1;
+  // gpio_init.GPIO_Mode = GPIO_Mode_AN;
+  GPIO_Init(GPIOC, &gpio_init);
 
   // Calibrate (recommended once after power-up)
   // ADC_MAIN->CR |= ADC_CR_ADCAL;
   // while(ADC_MAIN->CR & ADC_CR_ADCAL);
 
-  /* Initialize ADC structures */
-  LL_ADC_InitTypeDef ADC_InitStruct; // = {0};
-  LL_ADC_REG_InitTypeDef ADC_REG_InitStruct; // = {0};
+  // ADC configuration
+  ADC_InitTypeDef adc_init;
+  adc_init.ADC_ContinuousConvMode = ENABLE;
+  adc_init.ADC_ExternalTrigConv = ADC_ExternalTrigConv_T1_TRGO;
+  adc_init.ADC_ExternalTrigConvEdge = ADC_ExternalTrigConvEdge_None;
+  adc_init.ADC_DataAlign = ADC_DataAlign_Right;
+  adc_init.ADC_Resolution = ADC_Resolution_12b;
+  adc_init.ADC_ScanDirection = ADC_ScanDirection_Upward;
+  ADC_Init(ADC_MAIN, &adc_init);
 
-  /* Configure ADC initialization structure */
-  ADC_InitStruct.Clock = LL_ADC_CLOCK_SYNC_PCLK_DIV4;
-  ADC_InitStruct.Resolution = LL_ADC_RESOLUTION_12B;               // 12-bit resolution
-  ADC_InitStruct.DataAlignment = LL_ADC_DATA_ALIGN_RIGHT;          // Right data alignment
-  ADC_InitStruct.LowPowerMode = LL_ADC_LP_MODE_NONE;               // No low power mode
+  ADC_ChannelConfig(ADC_MAIN,
+  #if !defined(FLYSKY_GIMBAL)
+    ADC_Channel_0 | ADC_Channel_1 | ADC_Channel_2 | ADC_Channel_3 |
+  #endif
+    ADC_Channel_4 | ADC_Channel_5 | ADC_Channel_6 | ADC_Channel_7 | ADC_Channel_8 | ADC_Channel_9 | ADC_Channel_10, ADC_SAMPTIME);
 
-  /* Configure regular ADC group */
-  ADC_REG_InitStruct.TriggerSource = LL_ADC_REG_TRIG_SOFTWARE;     // No external trigger
-  ADC_REG_InitStruct.SequencerDiscont = LL_ADC_REG_SEQ_DISCONT_DISABLE; // No discontinuous mode
-  ADC_REG_InitStruct.ContinuousMode = LL_ADC_REG_CONV_CONTINUOUS;  // Continuous conversion mode
-  ADC_REG_InitStruct.DMATransfer = LL_ADC_REG_DMA_TRANSFER_UNLIMITED; // Enable DMA for ADC
-  ADC_REG_InitStruct.Overrun = LL_ADC_REG_OVR_DATA_PRESERVED;      // Preserve data on overrun
-
-  /* Initialize ADC */
-  LL_ADC_Init(ADC_MAIN, &ADC_InitStruct);
-  LL_ADC_REG_Init(ADC_MAIN, &ADC_REG_InitStruct);
-
-  /* Configure ADC channels */
-  LL_ADC_REG_SetSequencerChannels(ADC_MAIN,
-#if !defined(FLYSKY_GIMBAL)
-    LL_ADC_CHANNEL_0 | LL_ADC_CHANNEL_1 | LL_ADC_CHANNEL_2 | LL_ADC_CHANNEL_3 |
+#if defined(PCBI6S)
+  // calibrate before enabling (ADEN must be 0), bounded wait
+  ADC_MAIN->CR |= ADC_CR_ADCAL;
+  for (volatile uint32_t t = 0; t < 200000 && (ADC_MAIN->CR & ADC_CR_ADCAL); t++) { }
 #endif
-    LL_ADC_CHANNEL_4 | LL_ADC_CHANNEL_5 | LL_ADC_CHANNEL_6 | LL_ADC_CHANNEL_7 |
-    LL_ADC_CHANNEL_8 | LL_ADC_CHANNEL_9 | LL_ADC_CHANNEL_10);
+  ADC_Cmd(ADC_MAIN, ENABLE);
+#if defined(PCBI6S)
+  for (volatile uint32_t t = 0; t < 200000 && !(ADC_MAIN->ISR & ADC_ISR_ADRDY); t++) { }
+#endif
 
-  LL_ADC_SetSamplingTimeCommonChannels(ADC_MAIN, ADC_SAMPTIME);
+  ADC_DMACmd(ADC_MAIN, ENABLE);
 
-  LL_ADC_Enable(ADC_MAIN);
-
-  while (LL_ADC_IsActiveFlag_ADRDY(ADC_MAIN) == 0);
-
-// reset DMA channel to default values
-  LL_DMA_DeInit(DMA1, ADC_DMA_Channel_CH);
+  // reset DMA1 channe1 to default values
+  DMA_DeInit(ADC_DMA_Channel);
 
   ADC_DMA_Channel->CPAR = (uint32_t) &ADC_MAIN->DR;
   ADC_DMA_Channel->CMAR = (uint32_t)&adcValues[FIRST_ANALOG_ADC];
-  ADC_DMA_Channel->CNDTR = NUM_ANALOGS_ADC;
-  ADC_DMA_Channel->CCR = LL_DMA_MEMORY_INCREMENT
-                        | LL_DMA_MODE_CIRCULAR
-                        | LL_DMA_PRIORITY_HIGH
-                        | LL_DMA_DIRECTION_PERIPH_TO_MEMORY
-                        | LL_DMA_PERIPH_NOINCREMENT
-                        | LL_DMA_PDATAALIGN_HALFWORD
-                        | LL_DMA_MDATAALIGN_HALFWORD;
+  ADC_DMA_Channel->CNDTR = NUM_ANALOGS;
+  ADC_DMA_Channel->CCR = DMA_MemoryInc_Enable
+                              | DMA_M2M_Disable
+                              | DMA_Mode_Circular
+                              | DMA_Priority_High
+                              | DMA_DIR_PeripheralSRC
+                              | DMA_PeripheralInc_Disable
+                              | DMA_PeripheralDataSize_HalfWord
+                              | DMA_MemoryDataSize_HalfWord;
 
   // enable the DMA1 - Channel1
-  LL_DMA_EnableChannel(DMA1, ADC_DMA_Channel_CH);
+  DMA_Cmd(ADC_DMA_Channel, ENABLE);
 
   // start conversion:
   ADC_MAIN->CR |= (uint32_t)ADC_CR_ADSTART;
 }
 
+#if defined(PCBI6S)
+// Guard: on some power-ups the ADC delivers full-scale (4095) on every channel.
+// If that persists, stop everything, reset the ADC block and set it up again.
+static void adcRecover()
+{
+  DMA_Cmd(ADC_DMA_Channel, DISABLE);
+  ADC_MAIN->CR |= ADC_CR_ADSTP;
+  for (volatile uint32_t t = 0; t < 50000 && (ADC_MAIN->CR & ADC_CR_ADSTP); t++) { }
+  ADC_MAIN->CR |= ADC_CR_ADDIS;
+  for (volatile uint32_t t = 0; t < 50000 && (ADC_MAIN->CR & ADC_CR_ADEN); t++) { }
+  RCC->APB2RSTR |= RCC_APB2RSTR_ADCRST;
+  RCC->APB2RSTR &= ~RCC_APB2RSTR_ADCRST;
+  adcInit();
+}
+
+static void adcGuard()
+{
+  static uint8_t bad = 0;
+  uint8_t full = 0, zero = 0;
+  for (uint8_t i = 0; i < NUM_ANALOGS; i++) {
+    if (adcValues[i] >= 4090) full++;
+    if (adcValues[i] < 8) zero++;
+  }
+  // all-full-scale or all-zero (ADC not converting): sticks can't all sit at an end and the battery channel is never 0 or 4095
+  if ((full >= 6 && adcValues[TX_VOLTAGE] >= 4090) || (zero >= 8 && adcValues[TX_VOLTAGE] < 8)) {
+    if (++bad >= 25) { bad = 0; adcRecover(); }
+  }
+  else {
+    bad = 0;
+  }
+}
+#endif
+
 // Current implementation runs in circular mode
 // and does not do 4 samples averaging.
 void adcRead()
 {
-  if (LL_DMA_IsActiveFlag_TC1(DMA1))
+#if defined(PCBI6S)
+  adcGuard();
+#endif
+  // adc dma finished?
+  if (DMA_GetITStatus(ADC_DMA_TC_FLAG))
   {
-//    LL_DMA_ClearFlag_TC1(DMA1);
+
 #if NUM_PWMANALOGS > 0
     if (ANALOGS_PWM_ENABLED())
     {
       analogPwmRead(adcValues);
     }
 #endif
+    // fine, arm DMA again:
     ADC_MAIN->CR |= (uint32_t)ADC_CR_ADSTART;
   }
 }

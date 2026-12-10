@@ -442,7 +442,7 @@ void evalInputs(uint8_t mode)
 
 #if defined(STICK_DEAD_ZONE)
     // dead zone invented by FlySky in my opinion it should go into ADC
-    if (g_eeGeneral.stickDeadZone && ch != THR_STICK) {
+    if (g_eeGeneral.stickDeadZone && (ch != THR_STICK || g_eeGeneral.i6sThrCentred)) {
       if (v > deadZoneOffset) {
         // y=ax+b
         v = (int16_t)((int32_t)(v - deadZoneOffset) * 1024L / (1024L - deadZoneOffset));
@@ -490,11 +490,11 @@ void evalInputs(uint8_t mode)
           vStud *= td->studWeight;
           vStud /= 50;
           switch (td->mode) {
-            case TRAINER_ADD:
+            case 1:
               // add-mode
               v = limit<int16_t>(-RESX, v+vStud, RESX);
               break;
-            case TRAINER_REPL:
+            case 2:
               // subst-mode
               v = vStud;
               break;
@@ -544,7 +544,7 @@ int getStickTrimValue(int stick, int stickValue)
 
   int trim = trims[stick];
   if (stick == THR_STICK) {
-    if (g_model.thrTrim) {
+    if (g_model.thrTrim && !g_eeGeneral.i6sThrCentred) {
       int trimMin = g_model.extendedTrims ? 2*TRIM_EXTENDED_MIN : 2*TRIM_MIN;
       trim = ((g_model.throttleReversed ? (trim+trimMin) : (trim-trimMin)) * (RESX-stickValue)) >> (RESX_SHIFT+1);
     }
@@ -737,7 +737,7 @@ void evalFlightModeMixes(uint8_t mode, uint8_t tick10ms)
           swOn[i].now = swOn[i].prev = mixEnabled;
         }
         if (!mixEnabled) {
-          if ((md->speedDown || md->speedUp) && md->mltpx!=MLTPX_REPL) {
+          if ((md->speedDown || md->speedUp) && md->mltpx!=MLTPX_REP) {
             if (mixCondition) {
               v = (md->mltpx == MLTPX_ADD ? 0 : RESX);
               applyOffsetAndCurve = false;
@@ -832,7 +832,7 @@ void evalFlightModeMixes(uint8_t mode, uint8_t tick10ms)
       int32_t * ptr = &chans[md->destCh]; // Save calculating address several times
 
       switch (md->mltpx) {
-        case MLTPX_REPL:
+        case MLTPX_REP:
           *ptr = dv;
 #if defined(BOLD_FONT)
           if (mode==e_perout_mode_normal) {

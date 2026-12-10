@@ -48,6 +48,9 @@ option(NANO "Use nano newlib and binalloc")
 option(NIGHTLY_BUILD_WARNING "Warn this is a nightly build" OFF)
 option(MODULE_R9M_FLEX_FW "Add R9M options for non certified firmwwares" OFF)
 option(EXTPWR_INVERT "Enable inverted pwr enable on PC13" OFF)
+option(CRSF_FULLDUPLEX "Enable CRSF full duplex mode with RX on PA15" OFF)
+option(I6S_LED_TEST "i6S: drive PB6 high (power button LEDs test)" OFF)
+option(CRSF_PIN_SWD "i6S: CRSF/ELRS on the SWD clock pad (PA14, USART2) instead of the key pad" ON)
 
 # since we reset all default CMAKE compiler flags for firmware builds, provide an alternate way for user to specify additional flags.
 set(FIRMWARE_C_FLAGS "" CACHE STRING "Additional flags for firmware target c compiler (note: all CMAKE_C_FLAGS[_*] are ignored for firmware/bootloader).")
@@ -57,10 +60,7 @@ set(FIRMWARE_CXX_FLAGS_DEBUG "-g" CACHE STRING "Additional flags for firmware ta
 
 set(THIRDPARTY_DIR thirdparty)
 set(LUA_DIR ${THIRDPARTY_DIR}/Lua/src)
-set(RTOS_DIR ${THIRDPARTY_DIR}/TinyK)
-option(TINYK_STACK_CHECK "TinyK: check task stack canaries every tick" OFF)
-option(TINYK_IDLE_STATS "TinyK: count idle ticks for CPU load display" OFF)
-option(TELEMETRY_STATS "Debug screen: telemetry RX timeout / wake / frame counters" OFF)
+set(COOS_DIR ${THIRDPARTY_DIR}/CoOS)
 set(FATFS_DIR ${THIRDPARTY_DIR}/FatFs)
 set(RADIO_BIN_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
@@ -267,13 +267,8 @@ if(SDCARD)
   set(SRC ${SRC} sdcard.cpp rtc.cpp logs.cpp)
   set(FIRMWARE_SRC ${FIRMWARE_SRC} ${FATFS_SRC})
 endif()
-if(USB_LOGS)
-  set(SRC ${SRC} usb_logs.cpp)
-endif()
 
-if(RTCLOCK)
 set(SRC ${SRC} rtc.cpp)
-endif()
 
 if(SHUTDOWN_CONFIRMATION)
   add_definitions(-DSHUTDOWN_CONFIRMATION)
@@ -335,6 +330,16 @@ endif()
 
 if(EXTPWR_INVERT)
   add_definitions(-DEXTPWR_INVERT)
+endif()
+
+if(I6S_LED_TEST)
+  add_definitions(-DI6S_LED_TEST)
+endif()
+if(CRSF_PIN_SWD)
+  add_definitions(-DCRSF_PIN_SWD)
+endif()
+if(CRSF_FULLDUPLEX)
+  add_definitions(-DCRSF_FULLDUPLEX)
 endif()
 
 set(SRC
@@ -448,18 +453,7 @@ if(NOT MSVC)
     set(CMAKE_SYSTEM_VERSION 1)
     set(CMAKE_ASM_COMPILE_OBJECT "<CMAKE_ASM_COMPILER> -o <OBJECT> <SOURCE>")
 
-    set(COMMON_FLAGS "-mcpu=${MCU} -mthumb -fomit-frame-pointer -fverbose-asm -Wa,-ahlms=firmware.lst -O${OPT} -flto=auto -gdwarf-2 -DHSE_VALUE=${HSE_VALUE} \
-      -fno-exceptions \
-      -fdata-sections \
-      -ffunction-sections \
-      -fmerge-all-constants \
-      -fno-move-loop-invariants \
-      -fno-reorder-blocks \
-      -flto-partition=one \
-      -fuse-linker-plugin \
-      -fno-fat-lto-objects \
-      -fipa-pta \
-      ${WARNING_FLAGS}")
+    set(COMMON_FLAGS "-mcpu=${MCU} -mthumb -fomit-frame-pointer -fverbose-asm -Wa,-ahlms=firmware.lst -O${OPT} -flto=auto -gdwarf-2 -DHSE_VALUE=${HSE_VALUE} -fno-exceptions -fdata-sections -ffunction-sections ${WARNING_FLAGS}")
     set(COMMON_FLAGS "${COMMON_FLAGS} ${FPU_FLAGS}")
 
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${COMMON_FLAGS} -Wimplicit")
@@ -500,16 +494,7 @@ if(NOT MSVC)
       endif()
     endif()
 
-    add_definitions(-DRTOS_TINYK)  # the only RTOS (${RTOS_DIR}, os/*_tinyk.cpp)
-    if(TINYK_STACK_CHECK)
-      add_definitions(-DTK_STACK_CHECK)
-    endif()
-    if(TINYK_IDLE_STATS)
-      add_definitions(-DTK_IDLE_STATS)
-    endif()
-    if(TELEMETRY_STATS)
-      add_definitions(-DTELEMETRY_STATS)
-    endif()
+    add_definitions(-DRTOS_COOS)
 
     add_executable(firmware ${SRC} ${FIRMWARE_HEADERS})
     link_libraries(firmware -lstdc++)

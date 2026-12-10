@@ -17,12 +17,18 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  */
-#if !defined(SIMU)
-#include "stm32_hal.h"
-#include "stm32_hal_ll.h"
-#endif
 
 #include "opentx.h"
+#if defined(PCBI6S)
+#endif
+
+#if defined(PCBI6S)
+extern void i6sStage(int n);
+#define STAGE(n) ((void)0)
+#else
+#define STAGE(n)
+#endif
+
 
 RadioData g_eeGeneral;
 ModelData g_model;
@@ -621,19 +627,27 @@ void doSplash() {
     resetBacklightTimeout();
     drawSplash();
 
+#if !defined(PCBI6S)
     getADC();  // init ADC array
 
     inputsMoved();
+#endif
 
     tmr10ms_t tgtime = get_tmr10ms() + SPLASH_TIMEOUT;
 
     while (tgtime > get_tmr10ms()) {
-      sleep_ms(1);
+      RTOS_WAIT_TICKS(1);
 
+#if defined(PCBI6S)
+      // i6S: just show the picture; leave the ADC/stick handling to the normal start-up checks
+      if (keyDown())
+        return;
+#else
       getADC();
 
       if (keyDown() || inputsMoved())
         return;
+#endif
 
 #if defined(PWR_BUTTON_PRESS) || defined(PWR_BUTTON_EMULATED)
       uint32_t pwr_check = pwrCheck();
@@ -659,7 +673,9 @@ void doSplash() {
       }
 #endif
 
+#if !defined(PCBI6S)
       checkBacklight();
+#endif
     }
   }
 }
@@ -732,8 +748,16 @@ void checkAll() {
 
   // we don't check the throttle stick if the radio is not calibrated
   if (g_eeGeneral.chkSum == evalChkSum()) {
+#if defined(PCBI6S)
+    // i6S: the splash no longer primes the ADC array, so give the ADC/filter time to deliver real stick values
+    // before judging the throttle position (otherwise the warning is randomly skipped at power-on)
+    for (uint8_t i = 0; i < 4; i++) {
+      RTOS_WAIT_MS(10);
+      GET_ADC_IF_MIXER_NOT_RUNNING();
+    }
+#endif
 #if defined(FLYSKY_GIMBAL) // delay necessary for the throttle check to successfully detect when serial flysky gimbal throttle is not at zero
-    sleep_ms(25);
+    RTOS_WAIT_MS(25);
 #endif    
     checkThrottleStick();
   }
@@ -755,7 +779,7 @@ void checkAll() {
     showMessageBox(STR_KEYSTUCK);
     tmr10ms_t tgtime = get_tmr10ms() + 500;
     while (tgtime != get_tmr10ms()) {
-      sleep_ms(1);
+      RTOS_WAIT_MS(1);
       WDG_RESET();
     }
   }
@@ -776,7 +800,7 @@ void checkLowEEPROM() {
 
 bool isThrottleWarningAlertNeeded()
 {
-  if (g_model.disableThrottleWarning) {
+  if (g_model.disableThrottleWarning || g_eeGeneral.i6sThrCentred) {
     return false;
   }
   // throttle channel is either the stick according stick mode (already handled in evalInputs)
@@ -792,7 +816,7 @@ bool isThrottleWarningAlertNeeded()
   if (g_model.thrTraceSrc && g_model.throttleReversed) {  // TODO : proper review of THR source definition and handling
     v = -v;
   }
-  return v > THRCHK_DEADBAND - RESX;
+  return v > THRCHK_DEADBAND - 1024;
 }
 
 void checkThrottleStick()
@@ -814,6 +838,10 @@ void checkThrottleStick()
       return;
     }
 
+#if defined(DFPLAYER)
+    dfplayerWakeup(); // allow to play the throttle warning on startup
+#endif
+
 #if defined(PWR_BUTTON_PRESS) || defined(PWR_BUTTON_EMULATED)
     uint32_t power = pwrCheck();
     if (power == e_power_off) {
@@ -834,7 +862,7 @@ void checkThrottleStick()
 
     WDG_RESET();
 
-    sleep_ms(10);
+    RTOS_WAIT_MS(10);
   }
 
   LED_ERROR_END();
@@ -863,7 +891,7 @@ void alert(const char *title, const char *msg, uint8_t sound) {
 #endif
 
   while (1) {
-    sleep_ms(10);
+    RTOS_WAIT_MS(10);
 
     if (keyDown())  // wait for key release
       break;
@@ -924,12 +952,12 @@ void checkTrims() {
     } else {
       phase = getTrimFlightMode(mixerCurrentFlightMode, idx);
       before = getTrimValue(phase, idx);
-      thro = (idx == THR_STICK && g_model.thrTrim);
+      thro = (idx == THR_STICK && g_model.thrTrim && !g_eeGeneral.i6sThrCentred);
     }
 #else
     phase = getTrimFlightMode(mixerCurrentFlightMode, idx);
     before = getTrimValue(phase, idx);
-    thro = (idx == THR_STICK && g_model.thrTrim);
+    thro = (idx == THR_STICK && g_model.thrTrim && !g_eeGeneral.i6sThrCentred);
 #endif
     int8_t trimInc = g_model.trimInc + 1;
     int8_t v = (trimInc == -1) ? min(32, abs(before) / 4 + 1) : (1 << trimInc);  // TODO flash saving if (trimInc < 0)
@@ -1410,11 +1438,11 @@ void opentxClose(uint8_t shutdown) {
 
 #if !defined(PCBI6X)
   while (IS_PLAYING(ID_PLAY_PROMPT_BASE + AU_BYE)) {
-    sleep_ms(10);
+    RTOS_WAIT_MS(10);
   }
 #endif
 
-  sleep_ms(100);
+  RTOS_WAIT_MS(100);
 
 #if defined(SDCARD)
   sdDone();
@@ -1578,7 +1606,7 @@ void moveTrimsToOffsets()  // copy state of 3 primary to subtrim
 
   // reset all trims, except throttle (if throttle trim)
   for (uint32_t i = 0; i < NUM_TRIMS; i++) {
-    if (i != THR_STICK || !g_model.thrTrim) {
+    if (i != THR_STICK || !g_model.thrTrim || g_eeGeneral.i6sThrCentred) {
       int16_t original_trim = getTrimValue(mixerCurrentFlightMode, i);
       for (uint8_t fm = 0; fm < MAX_FLIGHT_MODES; fm++) {
         trim_t trim = getRawTrimValue(fm, i);
@@ -1619,6 +1647,7 @@ void opentxInit()
   rtcInit();  // RTC must be initialized before rambackupRestore() is called
 #endif
 
+  STAGE(11);
 #if defined(EEPROM)
   storageReadRadioSettings();
 #endif
@@ -1648,9 +1677,6 @@ void opentxInit()
     sdInit();
     logsInit();
   }
-#endif
-#if defined(USB_LOGS)
-  usbLogsInit();
 #endif
 
 #if defined(EEPROM)
@@ -1716,8 +1742,8 @@ void opentxInit()
 #endif
 
 #if defined(DFPLAYER)
-  requiredSpeakerVolume = g_eeGeneral.speakerVolume + VOLUME_LEVEL_DEF;
-  currentSpeakerVolume = UINT8_MAX; // trigger volume change to set the correct volume
+  currentSpeakerVolume = requiredSpeakerVolume = g_eeGeneral.speakerVolume + VOLUME_LEVEL_DEF;
+  setScaledVolume(currentSpeakerVolume);
 #endif
 
 #if defined(PCBHORUS)
@@ -1741,7 +1767,9 @@ void opentxInit()
 
   resetBacklightTimeout();
 
+  STAGE(12);
   startPulses();
+  STAGE(13);
 
   WDG_ENABLE(WDG_DURATION);
 }
@@ -1752,6 +1780,7 @@ void simuMain()
 int main()
 #endif
 {
+  STAGE(1);
   // G: The WDT remains active after a WDT reset -- at maximum clock speed. So it's
   // important to disable it before commencing with system initialisation (or
   // we could put a bunch more WDG_RESET()s in. But I don't like that approach
@@ -1761,6 +1790,7 @@ int main()
 #endif
 
   boardInit();
+  STAGE(9);
 
 #if defined(PCBX7)
   bluetoothInit(BLUETOOTH_DEFAULT_BAUDRATE);  //BT is turn on for a brief period to differentiate X7 and X7S
@@ -1768,6 +1798,11 @@ int main()
 
 #if defined(PCBHORUS)
   loadFonts();
+#endif
+
+#if !defined(SIMU)
+  stackPaint();
+  STAGE(14);
 #endif
 
 #if defined(SPLASH) && (defined(PCBTARANIS) || defined(PCBHORUS))
@@ -1904,7 +1939,7 @@ uint32_t pwrCheck() {
       RAISE_ALERT(STR_MODEL, STR_MODEL_STILL_POWERED, STR_PRESS_ENTER_TO_CONFIRM, AU_MODEL_STILL_POWERED);
       while (TELEMETRY_STREAMING()) {
         resetForcePowerOffRequest();
-        sleep_ms(20);
+        RTOS_WAIT_MS(20);
         if (pwrPressed()) {
           return e_power_on;
         } else if (readKeys() == (1 << KEY_ENTER)) {
