@@ -39,6 +39,30 @@
 /*---------------------------- Include ---------------------------------------*/
 #include "coocox.h"
 
+/* GNU as (divided syntax, GCC) needs the original mnemonics; clang (unified syntax) needs the flag-setting forms */
+#if defined(__clang__)
+#define I6S_ASM1 " ADDS    R1,R1,#1 \n"
+#define I6S_ASM2 " SUBS    R1,R1,#1 \n"
+#define I6S_ASM3 " SUBS    R1,R1,#1 \n"
+#define I6S_ASM4 " SUBS   R0,R0,#28 \n"
+#define I6S_ASM5 " SUBS    R0,R0,#32        \n"
+#define I6S_ASM6 " ADDS    R0,R0,#16        \n"
+#define I6S_ASM7 " SUBS    R0,R0,#32        \n"
+#define I6S_ASM8 " ADDS    R0,R0,#16        \n"
+#define I6S_ASM9 " MOVS   R0, #0x0          \n"
+#else
+#define I6S_ASM1 " ADD     R1,#1    \n"
+#define I6S_ASM2 " SUB     R1,#0x1  \n"
+#define I6S_ASM3 " SUB     R1,#1    \n"
+#define I6S_ASM4 " SUB    R0,#28 \n"
+#define I6S_ASM5 " SUB     R0,R0,#32        \n"
+#define I6S_ASM6 " ADD     R0,R0,#16        \n"
+#define I6S_ASM7 " SUB     R0,R0,#32        \n"
+#define I6S_ASM8 " ADD     R0,R0,#16        \n"
+#define I6S_ASM9 " MOV    R0, #0x0          \n"
+#endif
+
+
 
 //******************************************************************************
 //                              EQUATES
@@ -80,10 +104,10 @@ U8 Inc8 (volatile U8 *data)
       " PUSH    {R1}     \n"
       " CPSID   I        \n"
       " LDRB    R1,[%1]  \n"
-      " ADDS    R1,R1,#1 \n"
+      I6S_ASM1
       " STRB    R1,[%1]  \n"
       " CPSIE   I        \n"
-      " SUBS    R1,R1,#1 \n"
+      I6S_ASM2
       " MOVS    %0,R1    \n"
       " POP     {R1}     \n"
       :"=r"(result)
@@ -114,7 +138,7 @@ U8 Dec8 (volatile U8 *data)
       " PUSH    {R1}     \n"
       " CPSID   I        \n"
       " LDRB    R1,[%1]  \n"
-      " SUBS    R1,R1,#1 \n"
+      I6S_ASM3
       " STRB    R1,[%1]  \n"
       " CPSIE   I        \n"
       " MOVS    %0,R1    \n"
@@ -185,7 +209,7 @@ void SetEnvironment (OS_STK *pstk)
 #if CFG_CHIP_TYPE == 3
        " SUB    R0,#100 \n"
 #else
-       " SUBS   R0,R0,#28 \n"
+       I6S_ASM4
 #endif
        " MSR    PSP,R0 \n"
        " BX      LR               \n"
@@ -247,7 +271,7 @@ void PendSV_Handler(void)
     " BEQ     exitPendSV       \n"          
     " MRS     R0, PSP          \n"    // Get PSP point (can not use PUSH,in ISR,SP is MSP )
   
-    " SUBS    R0,R0,#32        \n"
+    I6S_ASM5
     " STR     R0,[R1]          \n"    // Save orig PSP
 								                      // Store r4-r11,r0 -= regCnt * 4,r0 is new stack 
                                       // top point (addr h->l r11,r10,...,r5,r4)
@@ -262,20 +286,20 @@ void PendSV_Handler(void)
     " STR     R2, [R3]         \n"    // TCBRunning  = TCBNext;
     " LDR     R0, [R2]         \n"    // Get SP of task that be switch into.
 	
-    " ADDS    R0,R0,#16        \n"
+    I6S_ASM6
     " LDMIA   R0!,{R4-R7}      \n"    // Restore new Context (R8-R11)
     " MOV     R8,R4            \n"
     " MOV     R9,R5            \n"
     " MOV     R10,R6           \n"
     " MOV     R11,R7           \n"
-    " SUBS    R0,R0,#32        \n"
+    I6S_ASM7
     " LDMIA   R0!,{R4-R7}      \n"    // Restore new Context (R4-R7)
-    " ADDS    R0,R0,#16        \n"
+    I6S_ASM8
     " MSR     PSP, R0          \n"    // Mov new stack point to PSP
 
     " exitPendSV:              \n"
 	" LDR    R3,=OSSchedLock   \n"
-	" MOVS   R0, #0x0          \n"
+	I6S_ASM9
 	" STRB   R0, [R3]          \n"
 
     " LDR     R3,=INT_EXIT     \n"
