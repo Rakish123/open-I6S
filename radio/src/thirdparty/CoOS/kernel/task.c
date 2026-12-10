@@ -51,8 +51,8 @@ OS_STK   idle_stk[CFG_IDLE_STACK_SIZE] = {0};
 
 P_OSTCB  FreeTCB     = Co_NULL;  /*!< pointer to free TCB                        */
 P_OSTCB  TCBRdy      = Co_NULL;  /*!< Pointer to the READY list.                 */
-P_OSTCB  TCBNext     = Co_NULL;  /*!< Poniter to task that next scheduled by OS  */
-P_OSTCB  TCBRunning  = Co_NULL;  /*!< Pointer to TCB that current running task.  */
+P_OSTCB volatile TCBNext     = Co_NULL;  /*!< Poniter to task that next scheduled by OS  */
+P_OSTCB volatile TCBRunning  = Co_NULL;  /*!< Pointer to TCB that current running task.  */
 U64      OSCheckTime = 0;     /*!< The counter of system tick.                */
 
 #if CFG_ORDER_LIST_SCHEDULE_EN ==0

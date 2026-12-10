@@ -40,7 +40,7 @@ void telemetryPortInit(uint32_t baudrate, uint8_t mode) {
   GPIO_InitStructure.GPIO_Pin = TELEMETRY_TX_GPIO_PIN;
   GPIO_InitStructure.GPIO_Mode = GPIO_Mode_AF;
   GPIO_InitStructure.GPIO_OType = GPIO_OType_PP;
-#if defined(CRSF_FULLDUPLEX)
+#if defined(CRSF_FULLDUPLEX) || defined(CRSF_NOINV)
   GPIO_InitStructure.GPIO_PuPd = GPIO_PuPd_UP;
 #else
   GPIO_InitStructure.GPIO_PuPd = GPIO_PuPd_DOWN;
@@ -73,8 +73,11 @@ void telemetryPortInit(uint32_t baudrate, uint8_t mode) {
   USART_InitStructure.USART_Mode = USART_Mode_Tx | USART_Mode_Rx;
   USART_Init(TELEMETRY_USART, &USART_InitStructure);
 
-#if !defined(CRSF_FULLDUPLEX)
+#if !defined(CRSF_FULLDUPLEX) && !defined(CRSF_NOINV)
   USART_InvPinCmd(TELEMETRY_USART, USART_InvPin_Tx | USART_InvPin_Rx, ENABLE);
+#endif
+#if defined(PCBI6S) && defined(CRSF_PIN_PA10)
+  TELEMETRY_USART->CR2 |= USART_CR2_SWAP; // TX signal on PA10
 #endif
 
 //   DMA_Cmd(TELEMETRY_DMA_Channel_RX, DISABLE); // done by DMA_DeInit
@@ -134,7 +137,9 @@ void telemetryPortSetDirectionInput() {
   TELEMETRY_DMA_Channel_RX->CCR |= DMA_CCR_EN;
 }
 
+volatile uint16_t i6sTxCnt, i6sTcCnt;
 void sportSendBuffer(const uint8_t* buffer, uint32_t count) {
+  i6sTxCnt++;
   telemetryPortSetDirectionOutput();
 
   DMA_DeInit(TELEMETRY_DMA_Channel_TX);
@@ -163,6 +168,7 @@ extern "C" void TELEMETRY_DMA_TX_IRQHandler(void) {
     // clear TC flag before enabling interrupt
     TELEMETRY_USART->ICR = USART_ICR_TCCF;
     TELEMETRY_USART->CR1 |= USART_CR1_TCIE;
+    i6sTcCnt++;
   }
 }
 
@@ -193,6 +199,9 @@ extern "C" void TELEMETRY_USART_IRQHandler(void) {
 }
 
 // TODO we should have telemetry in an higher layer, functions above should move to a sport_driver.cpp
+volatile uint16_t i6sRxCnt;
 uint8_t telemetryGetByte(uint8_t* byte) {
-  return telemetryDMAFifo.pop(*byte);
+  uint8_t r = telemetryDMAFifo.pop(*byte);
+  if (r) i6sRxCnt++;
+  return r;
 }

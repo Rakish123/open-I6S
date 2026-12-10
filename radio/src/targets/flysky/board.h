@@ -395,9 +395,17 @@ void backlightEnable(uint8_t level);
 #if !defined(SIMU)
   void usbJoystickUpdate();
 #endif
+#if defined(PCBI6S)
+#define USB_NAME                        "FS-i6S"
+#else
 #define USB_NAME                        "FS-i6X"
+#endif
 #define USB_MANUFACTURER                'F', 'l', 'y', 'S', 'k', 'y', ' ', ' '  /* 8 bytes */
+#if defined(PCBI6S)
+#define USB_PRODUCT                     'F', 'S', '-', 'i', '6', 'S', ' ', ' '  /* 8 Bytes */
+#else
 #define USB_PRODUCT                     'F', 'S', '-', 'i', '6', 'X', ' ', ' '  /* 8 Bytes */
+#endif
 
 #if defined(__cplusplus) && !defined(SIMU)
 }
@@ -475,7 +483,11 @@ void aux4SerialSetIdleCb(void (*cb)());
 #define LCD_DEPTH                       1
 #define LCD_CONTRAST_MIN                30
 #define LCD_CONTRAST_MAX                63
+#if defined(PCBI6S)
+#define LCD_CONTRAST_DEFAULT            40
+#else
 #define LCD_CONTRAST_DEFAULT            38
+#endif
 
 #define lcdRefreshWait()
 

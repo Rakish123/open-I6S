@@ -78,6 +78,10 @@ enum MenuRadioSetupItems {
   CASE_PWM_BACKLIGHT(ITEM_SETUP_BACKLIGHT_BRIGHTNESS_OFF)
   CASE_PWM_BACKLIGHT(ITEM_SETUP_BACKLIGHT_BRIGHTNESS_ON)
   ITEM_SETUP_FLASH_BEEP,
+#if defined(PCBI6S)
+  ITEM_SETUP_TOUCH_TRIMS,
+  ITEM_SETUP_TRIM_LOCK,
+#endif
   ITEM_SETUP_CONTRAST,
   CASE_SPLASH_PARAM(ITEM_SETUP_DISABLE_SPLASH)
   #if defined(PXX2)
@@ -152,6 +156,10 @@ void menuRadioSetup(event_t event)
     CASE_PWM_BACKLIGHT(0)
     CASE_PWM_BACKLIGHT(0)
     0, /* alarm */
+#if defined(PCBI6S)
+    0, /* touch trims */
+    0, /* trim lock */
+#endif
     0, // Contrast
     CASE_SPLASH_PARAM(0)
 #if defined(PXX2)
@@ -423,6 +431,21 @@ void menuRadioSetup(event_t event)
       case ITEM_SETUP_FLASH_BEEP:
         g_eeGeneral.alarmsFlash = editCheckBox(g_eeGeneral.alarmsFlash, LCD_W-9, y, STR_ALARM, attr, event, INDENT_WIDTH);
         break;
+
+#if defined(PCBI6S)
+      case ITEM_SETUP_TOUCH_TRIMS:
+        g_eeGeneral.i6sTrims = editCheckBox(g_eeGeneral.i6sTrims, LCD_W-9, y, "Touch trims", attr, event, INDENT_WIDTH);
+        break;
+#endif
+
+#if defined(PCBI6S)
+      case ITEM_SETUP_TRIM_LOCK:
+      {
+        uint8_t b = 1 - g_eeGeneral.i6sTrimUnlock;
+        g_eeGeneral.i6sTrimUnlock = 1 - editCheckBox(b, LCD_W-9, y, "Trim lock", attr, event, INDENT_WIDTH);
+        break;
+      }
+#endif
 
       case ITEM_SETUP_BACKLIGHT_DELAY:
         lcdDrawTextIndented(y, STR_BLDELAY);

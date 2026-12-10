@@ -55,7 +55,7 @@ const int8_t ana_direction[NUM_ANALOGS] = {ADC_DIR_CH4, ADC_DIR_CH3, ADC_DIR_CH2
 #if defined (FLYSKY_GIMBAL)
 const uint8_t ana_mapping[NUM_ANALOGS] =  {0, 1, 2, 3, 6, 7, 4, 5, 8, 9, 10};
 #else
-const uint8_t ana_mapping[NUM_ANALOGS] = {3, 2, 1, 0, 6, 7, 4, 5, 8, 9, 10};
+const uint8_t ana_mapping[NUM_ANALOGS] = {3, 2, 1, 0, 6, 7, 4, 5, 8, 9, 10}; // logical 4,5 = pots VRA/VRB (ADC6/7)
 #endif // FLYSKY_GIMBAL                   
 #endif // SIMU
 
@@ -74,7 +74,14 @@ uint16_t adcValues[NUM_ANALOGS] __DMA;
 
 void adcInit()
 {
+#if defined(PCBI6S)
+  // The i6S MCU (APM32) only came up reliably on the default asynchronous HSI14 ADC clock
+  RCC->CR2 |= RCC_CR2_HSI14ON;
+  for (volatile uint32_t t = 0; t < 100000 && !(RCC->CR2 & RCC_CR2_HSI14RDY); t++) { }
+  ADC_ClockModeConfig(ADC_MAIN, ADC_ClockMode_AsynClk);
+#else
   ADC_ClockModeConfig(ADC_MAIN, ADC_ClockMode_SynClkDiv4);
+#endif
 
   GPIO_InitTypeDef gpio_init;
   GPIO_StructInit(&gpio_init);
@@ -119,7 +126,15 @@ void adcInit()
   #endif
     ADC_Channel_4 | ADC_Channel_5 | ADC_Channel_6 | ADC_Channel_7 | ADC_Channel_8 | ADC_Channel_9 | ADC_Channel_10, ADC_SAMPTIME);
 
+#if defined(PCBI6S)
+  // calibrate before enabling (ADEN must be 0), bounded wait
+  ADC_MAIN->CR |= ADC_CR_ADCAL;
+  for (volatile uint32_t t = 0; t < 200000 && (ADC_MAIN->CR & ADC_CR_ADCAL); t++) { }
+#endif
   ADC_Cmd(ADC_MAIN, ENABLE);
+#if defined(PCBI6S)
+  for (volatile uint32_t t = 0; t < 200000 && !(ADC_MAIN->ISR & ADC_ISR_ADRDY); t++) { }
+#endif
 
   ADC_DMACmd(ADC_MAIN, ENABLE);
 
@@ -145,10 +160,46 @@ void adcInit()
   ADC_MAIN->CR |= (uint32_t)ADC_CR_ADSTART;
 }
 
+#if defined(PCBI6S)
+// Guard: on some power-ups the ADC delivers full-scale (4095) on every channel.
+// If that persists, stop everything, reset the ADC block and set it up again.
+static void adcRecover()
+{
+  DMA_Cmd(ADC_DMA_Channel, DISABLE);
+  ADC_MAIN->CR |= ADC_CR_ADSTP;
+  for (volatile uint32_t t = 0; t < 50000 && (ADC_MAIN->CR & ADC_CR_ADSTP); t++) { }
+  ADC_MAIN->CR |= ADC_CR_ADDIS;
+  for (volatile uint32_t t = 0; t < 50000 && (ADC_MAIN->CR & ADC_CR_ADEN); t++) { }
+  RCC->APB2RSTR |= RCC_APB2RSTR_ADCRST;
+  RCC->APB2RSTR &= ~RCC_APB2RSTR_ADCRST;
+  adcInit();
+}
+
+static void adcGuard()
+{
+  static uint8_t bad = 0;
+  uint8_t full = 0, zero = 0;
+  for (uint8_t i = 0; i < NUM_ANALOGS; i++) {
+    if (adcValues[i] >= 4090) full++;
+    if (adcValues[i] < 8) zero++;
+  }
+  // all-full-scale or all-zero (ADC not converting): sticks can't all sit at an end and the battery channel is never 0 or 4095
+  if ((full >= 6 && adcValues[TX_VOLTAGE] >= 4090) || (zero >= 8 && adcValues[TX_VOLTAGE] < 8)) {
+    if (++bad >= 25) { bad = 0; adcRecover(); }
+  }
+  else {
+    bad = 0;
+  }
+}
+#endif
+
 // Current implementation runs in circular mode
 // and does not do 4 samples averaging.
 void adcRead()
 {
+#if defined(PCBI6S)
+  adcGuard();
+#endif
   // adc dma finished?
   if (DMA_GetITStatus(ADC_DMA_TC_FLAG))
   {

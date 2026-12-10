@@ -47,6 +47,16 @@ void setSelectedUsbMode(int mode)
   selectedUsbMode = usbMode (mode);
 }
 
+static uint8_t debounced_state = 0;
+static uint8_t last_state = 0;
+
+// forget the old plug state (used after USB was shut down because the cable went away)
+void usbDetectReset()
+{
+  debounced_state = 0;
+  last_state = 0;
+}
+
 int usbPlugged()
 {
   // if connected prevent false reads on USB DM pin
@@ -55,8 +65,6 @@ int usbPlugged()
   }
 
   // debounce
-  static uint8_t debounced_state = 0;
-  static uint8_t last_state = 0;
 
   if (!GPIO_ReadInputDataBit(USB_GPIO, USB_GPIO_PIN_DM)) {
     if (last_state) {

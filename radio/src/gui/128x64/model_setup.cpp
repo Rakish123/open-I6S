@@ -1447,13 +1447,16 @@ void menuModelFailsafe(event_t event)
         s_editMode = 0;
       }
       else {
-        int16_t * failsafe = &g_model.failsafeChannels[menuVerticalPosition];
-        if (*failsafe < FAILSAFE_CHANNEL_HOLD)
-          *failsafe = FAILSAFE_CHANNEL_HOLD;
-        else if (*failsafe == FAILSAFE_CHANNEL_HOLD)
-          *failsafe = FAILSAFE_CHANNEL_NOPULSE;
+        // work on a copy: the field sits at an odd address in the packed model data and an
+        // int16_t pointer to it makes the Cortex-M0 fault (HardFault) on the unaligned load
+        int16_t failsafe = g_model.failsafeChannels[menuVerticalPosition];
+        if (failsafe < FAILSAFE_CHANNEL_HOLD)
+          failsafe = FAILSAFE_CHANNEL_HOLD;
+        else if (failsafe == FAILSAFE_CHANNEL_HOLD)
+          failsafe = FAILSAFE_CHANNEL_NOPULSE;
         else
-          *failsafe = 0;
+          failsafe = 0;
+        g_model.failsafeChannels[menuVerticalPosition] = failsafe;
       }
     }
     else {

@@ -124,11 +124,13 @@ void menuModelExpoOne(event_t event)
 
       case EXPO_FIELD_WEIGHT:
         lcdDrawTextAlignedLeft(y, STR_WEIGHT);
+        I6_RESET_DEFAULT(event, attr, ed->weight = 100)
         ed->weight = GVAR_MENU_ITEM(EXPO_ONE_2ND_COLUMN, y, ed->weight, MIN_EXPO_WEIGHT, 100, RIGHT | attr, 0, event);
         break;
 
       case EXPO_FIELD_OFFSET:
         lcdDrawTextAlignedLeft(y, STR_OFFSET);
+        I6_RESET_DEFAULT(event, attr, ed->offset = 0)
         ed->offset = GVAR_MENU_ITEM(EXPO_ONE_2ND_COLUMN, y, ed->offset, -100, 100, RIGHT | attr, 0, event);
         break;
 

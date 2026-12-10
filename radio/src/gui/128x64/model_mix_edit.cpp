@@ -128,6 +128,7 @@ void menuModelMixOne(event_t event)
 
       case MIX_FIELD_WEIGHT:
         lcdDrawTextAlignedLeft(y, STR_WEIGHT);
+        I6_RESET_DEFAULT(event, attr, md2->weight = 100)
         gvarWeightItem(MIXES_2ND_COLUMN, y, md2, attr|LEFT, event);
         break;
 
@@ -136,6 +137,7 @@ void menuModelMixOne(event_t event)
         lcdDrawTextAlignedLeft(y, STR_OFFSET);
         u_int8int16_t offset;
         MD_OFFSET_TO_UNION(md2, offset);
+        I6_RESET_DEFAULT(event, attr, offset.word = 0)
         offset.word = GVAR_MENU_ITEM(MIXES_2ND_COLUMN, y, offset.word, GV_RANGELARGE_OFFSET_NEG, GV_RANGELARGE_OFFSET, attr|LEFT, 0, event);
         MD_UNION_TO_OFFSET(offset, md2);
         drawOffsetBar(MIXES_2ND_COLUMN+22, y, md2);

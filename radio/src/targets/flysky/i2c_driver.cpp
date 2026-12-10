@@ -50,7 +50,7 @@ void i2cInit()
   I2C_Cmd(I2C, ENABLE);
 }
 
-#define I2C_TIMEOUT_MAX 1000
+#define I2C_TIMEOUT_MAX 100000
 bool I2C_WaitEvent(uint32_t event)
 {
   uint32_t timeout = I2C_TIMEOUT_MAX;
@@ -110,21 +110,32 @@ bool I2C_EE_ReadBlock(uint8_t* pBuffer, uint16_t ReadAddr, uint16_t NumByteToRea
   return true;
 }
 
+#if defined(PCBI6S)
+static bool eepromAbsent = false;
+static bool eepRetry(bool (*fn)(uint8_t *, uint16_t, uint16_t), uint8_t * b, uint16_t a, uint16_t n)
+{
+  for (int i = 0; i < 20; i++) {
+    if (fn(b, a, n)) return true;
+    i2cInit();
+  }
+  eepromAbsent = true;
+  return false;
+}
+#endif
+
 void eepromReadBlock(uint8_t * buffer, size_t address, size_t size)
 {
   const uint8_t maxSize = 255; // I2C_TransferHandling can handle up to 255 bytes at once
-  uint32_t offset = 0;
-  while (size > maxSize) {
-    size -= maxSize;
-    while (!I2C_EE_ReadBlock(buffer + offset, address + offset, maxSize)) {
-      i2cInit();
+  size_t offset = 0;
+  // no verified EEPROM on the i6S: give up quickly; zero data keeps EEPROM FS link chains finite
+  while (size > 0) {
+    size_t n = size > maxSize ? maxSize : size;
+    if (eepromAbsent || !eepRetry(I2C_EE_ReadBlock, buffer + offset, address + offset, n)) {
+      memset(buffer + offset, 0x00, size);
+      return;
     }
-    offset += maxSize;
-  }
-  if (size) {
-    while (!I2C_EE_ReadBlock(buffer + offset, address + offset, size)) {
-      i2cInit();
-    }
+    offset += n;
+    size -= n;
   }
 }
 
@@ -206,6 +217,15 @@ bool I2C_EE_PageWrite(uint8_t* pBuffer, uint16_t WriteAddr, uint8_t NumByteToWri
 
 void eepromPageWrite(uint8_t* pBuffer, uint16_t WriteAddr, uint8_t NumByteToWrite)
 {
+#if defined(PCBI6S)
+  if (eepromAbsent) return;
+  for (int i = 0; i < 20; i++) {
+    if (I2C_EE_PageWrite(pBuffer, WriteAddr, NumByteToWrite)) return;
+    i2cInit();
+  }
+  eepromAbsent = true;
+  return;
+#endif
   while (!I2C_EE_PageWrite(pBuffer, WriteAddr, NumByteToWrite)) {
     i2cInit();
   }
@@ -241,6 +261,9 @@ bool I2C_EE_WaitEepromStandbyState(void)
 
 void eepromWaitEepromStandbyState(void)
 {
+#if defined(PCBI6S)
+  if (eepromAbsent) return;
+#endif
   while (!I2C_EE_WaitEepromStandbyState()) {
     i2cInit();
   }

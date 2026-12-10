@@ -20,6 +20,13 @@
 
 #include "mixer_scheduler.h"
 #include "opentx.h"
+#if defined(PCBI6S)
+extern void i6sStage(int n);
+#define STAGE(n) ((void)0)
+#else
+#define STAGE(n)
+#endif
+
 
 RTOS_TASK_HANDLE menusTaskId;
 RTOS_DEFINE_STACK(menusStack, MENUS_STACK_SIZE);
@@ -232,6 +239,9 @@ TASK_FUNCTION(menusTask)
 #endif
     uint32_t start = (uint32_t)RTOS_GET_TIME();
     DEBUG_TIMER_START(debugTimerPerMain);
+#if defined(PCBI6S)
+    { extern volatile uint8_t i6sTouchBeep; if (i6sTouchBeep) { i6sTouchBeep = 0; AUDIO_KEY_PRESS(); } }
+#endif
 
     perMain();
 

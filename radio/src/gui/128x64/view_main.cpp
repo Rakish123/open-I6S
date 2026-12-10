@@ -54,8 +54,8 @@
 #else
   #define RSSI_MAX      105
 #endif
-#define CLOCK_X       53
-#define CLOCK_Y       57
+#define CLOCK_X       38
+#define CLOCK_Y       20
 
 
 void drawExternalAntennaAndRSSI()
@@ -106,6 +106,9 @@ void doMainScreenGraphics()
 
 void displayTrims(uint8_t phase)
 {
+#if defined(PCBI6S)
+  if (!g_eeGeneral.i6sTrims) return;
+#endif
   static uint8_t x[4] = {TRIM_LH_X, TRIM_LV_X, TRIM_RV_X, TRIM_RH_X};
   static uint8_t vert[4] = {0, 1, 1, 0};
 
@@ -284,10 +287,20 @@ void onMainViewMenu(const char *result)
 #endif
 }
 
+#if defined(PCBI6S)
+extern volatile uint16_t i6sMainTick;
+#endif
+
 void menuMainView(event_t event)
 {
   uint8_t view = g_eeGeneral.view;
   uint8_t view_base = view & 0x0f;
+#if defined(PCBI6S)
+  // lets the touch driver treat the trim bars as buttons: only where the trim bars are drawn
+  // (not on the channel monitor view, not under popups/warnings)
+  if (view_base != VIEW_CHAN_MONITOR && popupMenuItemsCount == 0 && !warningText)
+    i6sMainTick = 0x100 | (uint8_t)get_tmr10ms();
+#endif
 
   #define CHANNELS_PAGES ((MAX_OUTPUT_CHANNELS + 8 - 1) / 8)
   #define CHANNELS_SEGMENT_WIDTH (54 / CHANNELS_PAGES)

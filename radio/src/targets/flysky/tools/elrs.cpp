@@ -998,6 +998,72 @@ void elrsStop() {
   popMenu();
 }
 
+#if defined(PCBI6S) && defined(I6S_DIAG)
+extern volatile uint16_t i6sTxCnt, i6sTcCnt, i6sRxCnt;
+#if defined(CRSF_PIN_PA10)
+#define I6S_PN 10
+#else
+#define I6S_PN 9
+#endif
+static uint32_t i6sPad[3];
+static void i6sPadTest() {
+  const uint32_t sh = I6S_PN * 2, m = 3u << sh, bit = 1u << I6S_PN;
+  uint32_t svM = GPIOA->MODER, svP = GPIOA->PUPDR;
+  uint32_t lv = 0, n;
+  GPIOA->MODER = svM & ~m;                       // input, floating
+  GPIOA->PUPDR = svP & ~m;
+  for (n = 0; n < 2000; n++) __NOP();
+  lv = (GPIOA->IDR & bit) ? 4 : 0;
+  GPIOA->PUPDR = (svP & ~m) | (2u << sh);        // pull-down
+  for (n = 0; n < 2000; n++) __NOP();
+  lv |= (GPIOA->IDR & bit) ? 2 : 0;
+  GPIOA->PUPDR = (svP & ~m) | (1u << sh);        // pull-up
+  for (n = 0; n < 2000; n++) __NOP();
+  lv |= (GPIOA->IDR & bit) ? 1 : 0;
+  // rise time: drive low, release with pull-up, count until high
+  GPIOA->BRR = bit; GPIOA->MODER = (svM & ~m) | (1u << sh);
+  for (n = 0; n < 2000; n++) __NOP();
+  GPIOA->MODER = svM & ~m;
+  for (n = 0; n < 60000; n++) if (GPIOA->IDR & bit) break;
+  uint32_t rise = n;
+  // fall time: drive high, release with pull-down, count until low
+  GPIOA->PUPDR = (svP & ~m) | (2u << sh);
+  GPIOA->BSRR = bit; GPIOA->MODER = (svM & ~m) | (1u << sh);
+  for (n = 0; n < 2000; n++) __NOP();
+  GPIOA->MODER = svM & ~m;
+  for (n = 0; n < 60000; n++) if (!(GPIOA->IDR & bit)) break;
+  uint32_t fall = n;
+  GPIOA->PUPDR = svP; GPIOA->MODER = svM;
+  i6sPad[0] = lv; i6sPad[1] = rise; i6sPad[2] = fall;
+}
+static void i6sDiag() {
+  static char b[24];
+  static uint8_t cnt;
+  if ((cnt++ & 63) == 0) i6sPadTest();
+  {
+    for (int i = 0; i < 3; i++) {
+      for (int k = 0; k < 4; k++) b[i * 5 + k] = "0123456789ABCDEF"[(i6sPad[i] >> (12 - 4 * k)) & 15];
+      b[i * 5 + 4] = ' ';
+    }
+    b[15] = 0;
+    lcdDrawSolidFilledRect(0, 40, LCD_W, 8);
+    lcdDrawText(0, 40, b, INVERS);
+  }
+  uint32_t v[6] = { (uint32_t)(telemetryProtocol << 8 | moduleState[EXTERNAL_MODULE].protocol), i6sTxCnt, i6sTcCnt,
+    i6sRxCnt, USART1->ISR & 0xFFFF, DMA1_Channel3->CNDTR & 0xFFFF };
+  USART1->ICR = 0x0F; // clear PE/FE/NF/ORE so they show fresh events
+  for (int r = 0; r < 2; r++) {
+    for (int i = 0; i < 3; i++) {
+      for (int k = 0; k < 4; k++) b[i * 5 + k] = "0123456789ABCDEF"[(v[r * 3 + i] >> (12 - 4 * k)) & 15];
+      b[i * 5 + 4] = ' ';
+    }
+    b[15] = 0;
+    lcdDrawSolidFilledRect(0, 48 + 8 * r, LCD_W, 8);
+    lcdDrawText(0, 48 + 8 * r, b, INVERS);
+  }
+}
+#endif
+
 void elrsRun(event_t event) {
   if (globalData.cToolRunning == 0) {
     globalData.cToolRunning = 1;
@@ -1013,5 +1079,8 @@ void elrsRun(event_t event) {
       runDevicePage(event);
     }
     refreshNext();
+#if defined(PCBI6S) && defined(I6S_DIAG)
+    i6sDiag();
+#endif
   }
 }

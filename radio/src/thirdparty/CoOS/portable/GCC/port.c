@@ -80,10 +80,10 @@ U8 Inc8 (volatile U8 *data)
       " PUSH    {R1}     \n"
       " CPSID   I        \n"
       " LDRB    R1,[%1]  \n"
-      " ADD     R1,#1    \n"
+      " ADDS    R1,R1,#1 \n"
       " STRB    R1,[%1]  \n"
       " CPSIE   I        \n"
-      " SUB     R1,#0x1  \n"
+      " SUBS    R1,R1,#1 \n"
       " MOVS    %0,R1    \n"
       " POP     {R1}     \n"
       :"=r"(result)
@@ -114,7 +114,7 @@ U8 Dec8 (volatile U8 *data)
       " PUSH    {R1}     \n"
       " CPSID   I        \n"
       " LDRB    R1,[%1]  \n"
-      " SUB     R1,#1    \n"
+      " SUBS    R1,R1,#1 \n"
       " STRB    R1,[%1]  \n"
       " CPSIE   I        \n"
       " MOVS    %0,R1    \n"
@@ -185,7 +185,7 @@ void SetEnvironment (OS_STK *pstk)
 #if CFG_CHIP_TYPE == 3
        " SUB    R0,#100 \n"
 #else
-       " SUB    R0,#28 \n"
+       " SUBS   R0,R0,#28 \n"
 #endif
        " MSR    PSP,R0 \n"
        " BX      LR               \n"
@@ -247,7 +247,7 @@ void PendSV_Handler(void)
     " BEQ     exitPendSV       \n"          
     " MRS     R0, PSP          \n"    // Get PSP point (can not use PUSH,in ISR,SP is MSP )
   
-    " SUB     R0,R0,#32        \n"
+    " SUBS    R0,R0,#32        \n"
     " STR     R0,[R1]          \n"    // Save orig PSP
 								                      // Store r4-r11,r0 -= regCnt * 4,r0 is new stack 
                                       // top point (addr h->l r11,r10,...,r5,r4)
@@ -262,20 +262,20 @@ void PendSV_Handler(void)
     " STR     R2, [R3]         \n"    // TCBRunning  = TCBNext;
     " LDR     R0, [R2]         \n"    // Get SP of task that be switch into.
 	
-    " ADD     R0,R0,#16        \n"
+    " ADDS    R0,R0,#16        \n"
     " LDMIA   R0!,{R4-R7}      \n"    // Restore new Context (R8-R11)
     " MOV     R8,R4            \n"
     " MOV     R9,R5            \n"
     " MOV     R10,R6           \n"
     " MOV     R11,R7           \n"
-    " SUB     R0,R0,#32        \n"
+    " SUBS    R0,R0,#32        \n"
     " LDMIA   R0!,{R4-R7}      \n"    // Restore new Context (R4-R7)
-    " ADD     R0,R0,#16        \n"
+    " ADDS    R0,R0,#16        \n"
     " MSR     PSP, R0          \n"    // Mov new stack point to PSP
 
     " exitPendSV:              \n"
 	" LDR    R3,=OSSchedLock   \n"
-	" MOV    R0, #0x0          \n"
+	" MOVS   R0, #0x0          \n"
 	" STRB   R0, [R3]          \n"
 
     " LDR     R3,=INT_EXIT     \n"

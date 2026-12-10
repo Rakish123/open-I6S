@@ -278,6 +278,9 @@ void AFHDS2A_callback();
 #define AUX_SERIAL_USART_IRQHandler       USART1_IRQHandler
 #define AUX_SERIAL_USART_IRQn             USART1_IRQn
 #define AUX_SERIAL_DMA_Channel_RX         DMA1_Channel3
+#if defined(PCBI6S)
+#undef AUX_SERIAL_GPIO   // USART1 is used by the Crossfire/ELRS port on i6S
+#endif
 
 // AUX3 Serial, only TX for DFPLAYER
 #define AUX3_SERIAL_RCC_AHB1Periph         RCC_AHBPeriph_GPIOC
@@ -302,6 +305,53 @@ void AFHDS2A_callback();
 #define AUX34_SERIAL_USART_IRQn             USART3_4_IRQn
 
 
+// Telemetry / Crossfire-ELRS serial
+#if defined(PCBI6S)
+// i6S: single-wire half-duplex on USART1, wired to the KEY1/KEY2 pad (PA9 or PA10 with TX/RX swap)
+#define TELEMETRY_RCC_AHB1Periph        (RCC_AHBPeriph_GPIOA | RCC_AHBPeriph_DMA1)
+#define TELEMETRY_GPIO                  GPIOA
+#if defined(CRSF_PIN_SWD)
+// test variant: single-wire half-duplex on USART2 TX = PA14 (SWCLK pad), AF1
+#define TELEMETRY_RCC_APB1Periph        RCC_APB1Periph_USART2
+#define TELEMETRY_TX_GPIO_PIN           GPIO_Pin_14
+#define TELEMETRY_GPIO_PinSource_TX     GPIO_PinSource14
+#define TELEMETRY_RX_GPIO               GPIOA
+#define TELEMETRY_RX_GPIO_PIN           GPIO_Pin_15
+#define TELEMETRY_GPIO_PinSource_RX     GPIO_PinSource15
+#define TELEMETRY_TX_GPIO_AF            GPIO_AF_1
+#define TELEMETRY_RX_GPIO_AF            GPIO_AF_1
+#define TELEMETRY_USART                 USART2
+#define TELEMETRY_DMA_Channel_TX        DMA1_Channel4
+#define TELEMETRY_DMA_TX_IRQn           DMA1_Channel4_5_6_7_IRQn
+#define TELEMETRY_DMA_TX_IRQHandler     DMA1_Channel4_5_6_7_IRQHandler
+#define TELEMETRY_DMA_TX_FLAG_TC        DMA1_IT_TC4
+#define TELEMETRY_DMA_Channel_RX        DMA1_Channel5
+#define TELEMETRY_USART_IRQHandler      USART2_IRQHandler
+#define TELEMETRY_USART_IRQn            USART2_IRQn
+#else
+#define TELEMETRY_RCC_APB1Periph        0
+#if defined(CRSF_PIN_PA10)
+#define TELEMETRY_TX_GPIO_PIN           GPIO_Pin_10
+#define TELEMETRY_GPIO_PinSource_TX     GPIO_PinSource10
+#else
+#define TELEMETRY_TX_GPIO_PIN           GPIO_Pin_9
+#define TELEMETRY_GPIO_PinSource_TX     GPIO_PinSource9
+#endif
+#define TELEMETRY_RX_GPIO               GPIOA
+#define TELEMETRY_RX_GPIO_PIN           GPIO_Pin_10
+#define TELEMETRY_GPIO_PinSource_RX     GPIO_PinSource10
+#define TELEMETRY_TX_GPIO_AF            GPIO_AF_1
+#define TELEMETRY_RX_GPIO_AF            GPIO_AF_1
+#define TELEMETRY_USART                 USART1
+#define TELEMETRY_DMA_Channel_TX        DMA1_Channel2
+#define TELEMETRY_DMA_TX_IRQn           DMA1_Channel2_3_IRQn
+#define TELEMETRY_DMA_TX_IRQHandler     DMA1_Channel2_3_IRQHandler
+#define TELEMETRY_DMA_TX_FLAG_TC        DMA1_IT_TC2
+#define TELEMETRY_DMA_Channel_RX        DMA1_Channel3
+#define TELEMETRY_USART_IRQHandler      USART1_IRQHandler
+#define TELEMETRY_USART_IRQn            USART1_IRQn
+#endif
+#else
 // Telemetry
 #define TELEMETRY_RCC_AHB1Periph        (RCC_AHBPeriph_GPIOD | RCC_AHBPeriph_GPIOA | RCC_AHBPeriph_DMA1)
 #define TELEMETRY_RCC_APB1Periph        RCC_APB1Periph_USART2
@@ -321,6 +371,7 @@ void AFHDS2A_callback();
 #define TELEMETRY_DMA_Channel_RX        DMA1_Channel5
 #define TELEMETRY_USART_IRQHandler      USART2_IRQHandler
 #define TELEMETRY_USART_IRQn            USART2_IRQn
+#endif
 
 
 // Backlight

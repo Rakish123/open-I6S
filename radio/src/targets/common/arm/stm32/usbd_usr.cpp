@@ -78,9 +78,13 @@ void USBD_USR_DeviceConfigured (void)
 * @param  None
 * @retval None
 */
+volatile uint8_t usbSuspended = 0;
+volatile uint16_t usbSuspendStart = 0;
+
 void USBD_USR_DeviceSuspended(void)
 {
-
+  usbSuspendStart = (uint16_t)get_tmr10ms();
+  usbSuspended = 1;
 }
 
 
@@ -91,7 +95,7 @@ void USBD_USR_DeviceSuspended(void)
 */
 void USBD_USR_DeviceResumed(void)
 {
-
+  usbSuspended = 0;
 }
 
 /**

@@ -23,7 +23,9 @@
 #if defined(SPLASH)
 const unsigned char splashdata[]  = {
   'S','P','S',0,
-#if defined(PCBI6X)
+#if defined(PCBI6S)
+  #include "bitmaps/128x64/splash_rakish.lbm"
+#elif defined(PCBI6X)
   #include "bitmaps/128x64/splash_i6x_neg_trim.lbm"
 #else
   #include "bitmaps/128x64/splash.lbm"
@@ -35,7 +37,9 @@ const unsigned char * const splash_lbm = splashdata+4;
 void drawSplash()
 {
   lcdClear();
-#if defined(PCBI6X)
+#if defined(PCBI6S)
+  lcdDraw1bitBitmap(0, 0, splash_lbm, 0, 0);
+#elif defined(PCBI6X)
   lcdDraw1bitBitmap(10, 16, splash_lbm, 0, 0);
 #else
   lcdDraw1bitBitmap(0, 0, splash_lbm, 0, 0);

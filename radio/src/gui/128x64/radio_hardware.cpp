@@ -40,6 +40,9 @@ enum {
 #if defined(STICK_DEAD_ZONE)
   ITEM_RADIO_HARDWARE_STICK_DEADZONE,
 #endif
+#if defined(PCBI6S)
+  ITEM_RADIO_HARDWARE_THR_CENTRED,
+#endif
   ITEM_RADIO_HARDWARE_LABEL_POTS,
   ITEM_RADIO_HARDWARE_POT1,
   ITEM_RADIO_HARDWARE_POT2,
@@ -132,6 +135,9 @@ void menuRadioHardware(event_t event)
       0 /* stick 4 */,
 #if defined(STICK_DEAD_ZONE)
       0 /* stick deadzone */,
+#endif
+#if defined(PCBI6S)
+      0 /* left stick centred */,
 #endif
     LABEL(Pots),
       POTS_ROWS,
@@ -296,6 +302,12 @@ void menuRadioHardware(event_t event)
 //        if (attr && checkIncDec_Ret) {
 //          storageDirty(EE_GENERAL);
 //        }
+        break;
+#endif
+
+#if defined(PCBI6S)
+      case ITEM_RADIO_HARDWARE_THR_CENTRED:
+        g_eeGeneral.i6sThrCentred = editCheckBox(g_eeGeneral.i6sThrCentred, HW_SETTINGS_COLUMN2, y, "Thr centr", attr, event, INDENT_WIDTH);
         break;
 #endif
 

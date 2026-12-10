@@ -60,6 +60,11 @@ FlightModesType editFlightModes(coord_t x, coord_t y, event_t event, FlightModes
   return value;
 }
 
+#if defined(PCBI6S)
+extern volatile uint16_t i6sKbdTick; extern volatile uint8_t i6sKbdEvt;
+int8_t i6sKbdVal(uint8_t page, uint8_t i);
+#endif
+
 void editName(coord_t x, coord_t y, char * name, uint8_t size, event_t event, uint8_t active, LcdFlags attr)
 {
   uint8_t mode = 0;
@@ -76,6 +81,25 @@ void editName(coord_t x, coord_t y, char * name, uint8_t size, event_t event, ui
   if (active) {
     uint8_t cur = editNameCursorPos;
     if (s_editMode > 0) {
+#if defined(PCBI6S)
+      if (attr & ZCHAR) {
+        i6sKbdTick = 0x100 | (uint8_t)get_tmr10ms();          // show the touch keyboard
+        uint8_t e = i6sKbdEvt;
+        if (e) {
+          i6sKbdEvt = 0;
+          if (e == 101) { if (cur > 0) cur--; }
+          else if (e == 102) { if (cur < size - 1) cur++; }
+          else if (e == 103) { s_editMode = 0; }
+          else if (e < 100) {
+            name[cur] = i6sKbdVal((e - 1) >> 5, (e - 1) & 31);
+            storageDirty(menuVerticalPositions[0] == 0 ? EE_MODEL : EE_GENERAL);
+            if (cur < size - 1) cur++;
+          }
+          editNameCursorPos = cur;
+        }
+      }
+      if (s_editMode <= 0) { cur = 0; goto done; }
+#endif
       int8_t c = name[cur];
       int8_t v = c;
       
@@ -171,6 +195,9 @@ void editName(coord_t x, coord_t y, char * name, uint8_t size, event_t event, ui
     else {
       cur = 0;
     }
+#if defined(PCBI6S)
+done:
+#endif
     editNameCursorPos = cur;
     lcdNextPos = backupNextPos;
   }

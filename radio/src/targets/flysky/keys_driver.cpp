@@ -71,6 +71,23 @@ uint32_t scanMatrix(uint32_t columnStart, uint32_t columnEnd)
   return result;
 }
 
+#if defined(PCBI6S)
+// i6S: no key matrix. Keys come from touch gestures, see touch_driver.cpp
+void touchInit();
+void touchPoll();
+uint32_t touchKeys();
+
+uint32_t readKeys()
+{
+  return touchKeys();
+}
+
+uint32_t touchTrims();
+uint32_t readTrims()
+{
+  return touchTrims();
+}
+#else
 uint32_t readKeys()
 {
   uint32_t result = scanMatrix(2, 2);
@@ -103,6 +120,7 @@ uint32_t readTrims()
 {
   return scanMatrix(0, 1);
 }
+#endif // PCBI6S
 
 uint8_t trimDown(uint8_t idx)
 {
@@ -117,6 +135,9 @@ bool keyDown()
 /* TODO common to ARM */
 void readKeysAndTrims()
 {
+#if defined(PCBI6S)
+  touchPoll();
+#endif
   uint8_t i;
   uint8_t index = 0;
   uint32_t keys_input = readKeys();
@@ -152,6 +173,10 @@ uint8_t keyState(uint8_t index)
     xxx = ~SWITCHES_GPIO_REG_ ## x  & SWITCHES_GPIO_PIN_ ## x ; \
     break
 
+#if defined(PCBI6S)
+static uint16_t i6sRearIdle;
+#endif
+
 #if !defined(BOOT)
 uint32_t switchState(uint8_t index)
 {
@@ -174,12 +199,29 @@ uint32_t switchState(uint8_t index)
       xxx = 1 << index;
     }
   } else { // SE, SF
+#if defined(PCBI6S)
+    // i6S rear buttons: SE = PA10, SF = PA9; "pressed" = level differs from the idle level sampled at boot
+    uint16_t pin = (index < SW_SF0) ? GPIO_Pin_10 : GPIO_Pin_9;
+    bool pressed = ((GPIOA->IDR ^ i6sRearIdle) & pin) != 0;
+#if defined(CRSF_FULLDUPLEX)
+    pressed = false; // both pads used by Crossfire/ELRS TX+RX
+#elif defined(CRSF_PIN_SWD)
+    // ELRS on the SWD pad: rear buttons stay fully usable
+#elif defined(CRSF_PIN_PA10)
+    if (pin == GPIO_Pin_10) pressed = false; // pad used by Crossfire/ELRS
+#else
+    if (pin == GPIO_Pin_9) pressed = false;  // pad used by Crossfire/ELRS
+#endif
+    if (pos == 0) xxx = pressed ? 0 : (1u << index);
+    else if (pos == 2) xxx = pressed ? (1u << index) : 0;
+#else
     switch (index) {
       ADD_2POS_CASE(E);
       ADD_2POS_CASE(F);
       default:
         break;
     }
+#endif
   }
 
   // TRACE("switch idx %d sw_num %d value %d pos %d xxx %d", index, sw_num, value, pos, xxx);
@@ -189,6 +231,16 @@ uint32_t switchState(uint8_t index)
 
 void keysInit()
 {
+#if defined(PCBI6S)
+  touchInit();
+  // rear buttons on PA9/PA10: plain inputs with pull-up, remember idle level
+  RCC->AHBENR |= RCC_AHBENR_GPIOAEN;
+  GPIOA->MODER &= ~((3u << 18) | (3u << 20));
+  GPIOA->PUPDR = (GPIOA->PUPDR & ~((3u << 18) | (3u << 20))) | (1u << 18) | (1u << 20);
+  for (volatile uint32_t d = 0; d < 20000; d++) { }
+  i6sRearIdle = GPIOA->IDR & ((1u << 9) | (1u << 10));
+  return;
+#else
   GPIO_InitTypeDef GPIO_InitStructure;
   GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IN;
   GPIO_InitStructure.GPIO_OType = GPIO_OType_PP;
@@ -209,4 +261,5 @@ void keysInit()
   GPIO_Init(KEYS_MATRIX_COLUMNS_GPIO, &GPIO_InitStructure);
   //set high
   KEYS_MATRIX_COLUMNS_GPIO->BSRR = KEYS_COLUMNS_PINS;
+#endif // PCBI6S
 }

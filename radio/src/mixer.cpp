@@ -442,7 +442,7 @@ void evalInputs(uint8_t mode)
 
 #if defined(STICK_DEAD_ZONE)
     // dead zone invented by FlySky in my opinion it should go into ADC
-    if (g_eeGeneral.stickDeadZone && ch != THR_STICK) {
+    if (g_eeGeneral.stickDeadZone && (ch != THR_STICK || g_eeGeneral.i6sThrCentred)) {
       if (v > deadZoneOffset) {
         // y=ax+b
         v = (int16_t)((int32_t)(v - deadZoneOffset) * 1024L / (1024L - deadZoneOffset));
@@ -544,7 +544,7 @@ int getStickTrimValue(int stick, int stickValue)
 
   int trim = trims[stick];
   if (stick == THR_STICK) {
-    if (g_model.thrTrim) {
+    if (g_model.thrTrim && !g_eeGeneral.i6sThrCentred) {
       int trimMin = g_model.extendedTrims ? 2*TRIM_EXTENDED_MIN : 2*TRIM_MIN;
       trim = ((g_model.throttleReversed ? (trim+trimMin) : (trim-trimMin)) * (RESX-stickValue)) >> (RESX_SHIFT+1);
     }

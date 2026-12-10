@@ -112,8 +112,8 @@ typedef  struct TCB
 extern P_OSTCB  FreeTCB;      /*!< A pointer to free TCB.                     */
 extern OSTCB    TCBTbl[CFG_MAX_USER_TASKS+SYS_TASK_NUM];
 extern P_OSTCB  TCBRdy;       /*!< A pointer to TCB that is ready status      */
-extern P_OSTCB  TCBNext;      /*!< A pointer to TCB next be scheduled.        */	
-extern P_OSTCB  TCBRunning;   /*!< A pointer to TCB that is running.          */
+extern P_OSTCB volatile TCBNext;      /*!< A pointer to TCB next be scheduled.        */	
+extern P_OSTCB volatile TCBRunning;   /*!< A pointer to TCB that is running.          */
 
 extern U64      OSCheckTime;
 extern volatile U8   OSIntNesting; /*!< Use to indicate interrupt nesting level.*/   				

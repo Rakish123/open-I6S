@@ -114,11 +114,13 @@ void menuModelLimitsOne(event_t event)
 
       case ITEM_OUTPUTONE_OFFSET:
         lcdDrawTextAlignedLeft(y, TR_LIMITS_HEADERS_SUBTRIM);
+        I6_RESET_DEFAULT(event, attr, ld->offset = 0)
         ld->offset = GVAR_MENU_ITEM(LIMITS_ONE_2ND_COLUMN, y, ld->offset, -1000, 1000, PREC1 | attr, 0, event);
         break;
 
       case ITEM_OUTPUTONE_MIN:
         lcdDrawTextAlignedLeft(y, STR_MIN);
+        I6_RESET_DEFAULT(event, attr, ld->min = 0)
         if (GV_IS_GV_VALUE(ld->min, -GV_RANGELARGE, GV_RANGELARGE) || (attr && event == EVT_KEY_LONG(KEY_ENTER))) {
            ld->min = GVAR_MENU_ITEM(LIMITS_ONE_2ND_COLUMN, y, ld->min, -LIMIT_EXT_MAX, LIMIT_EXT_MAX, attr|PREC1, 0, event);
            break;
@@ -131,6 +133,7 @@ void menuModelLimitsOne(event_t event)
 
       case ITEM_OUTPUTONE_MAX:
         lcdDrawTextAlignedLeft(y, STR_MAX);
+        I6_RESET_DEFAULT(event, attr, ld->max = 0)
         if (GV_IS_GV_VALUE(ld->max, -GV_RANGELARGE, GV_RANGELARGE) || (attr && event == EVT_KEY_LONG(KEY_ENTER))) {
             ld->max = GVAR_MENU_ITEM(LIMITS_ONE_2ND_COLUMN, y, ld->max, -LIMIT_EXT_MAX, LIMIT_EXT_MAX, attr|PREC1, 0, event);
             break;
@@ -163,6 +166,7 @@ void menuModelLimitsOne(event_t event)
       case ITEM_OUTPUTONE_PPM_CENTER:
         lcdDrawTextAlignedLeft(y, TR_LIMITS_HEADERS_PPMCENTER);
         lcdDrawNumber(LIMITS_ONE_2ND_COLUMN, y, PPM_CENTER+ld->ppmCenter, attr);
+        I6_RESET_DEFAULT(event, attr, ld->ppmCenter = 0)
         if (active) {
           CHECK_INCDEC_MODELVAR(event, ld->ppmCenter, -PPM_CENTER_MAX, +PPM_CENTER_MAX);
         }

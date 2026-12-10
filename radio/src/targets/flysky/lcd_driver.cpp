@@ -105,11 +105,19 @@ const static unsigned char lcdInitSequence[] =
 	LCD_CMD_DISPLAY_OFF,
 	LCD_CMD_MODE_RAM,
     //LCD_CMD_MODE_ALLBLACK,
+#if defined(PCBI6S)
+	LCD_CMD_BIAS_1_9,
+#else
 	LCD_CMD_BIAS_1_7,
+#endif
 	LCD_CMD_COM_NORMAL,
 	LCD_CMD_SEG_INVERSE,
 	LCD_CMD_POWERCTRL_ALL_ON,
+#if defined(PCBI6S)
+	LCD_CMD_REG_RATIO_100,
+#else
 	LCD_CMD_REG_RATIO_011,
+#endif
 	LCD_CMD_EV,
 	LCD_CONTRAST_DEFAULT,
 	LCD_CMD_SET_STARTLINE,
@@ -160,7 +168,38 @@ void lcdInit() {
   lcdRefresh();
 }
 
+#if defined(PCBI6S)
+// on-screen touch arrows marking the tap zones: up / down / back / right
+static void i6sArrows()
+{
+  static const uint8_t up[7]   = {0x08,0x0C,0x0E,0x0F,0x0E,0x0C,0x08};
+  static const uint8_t down[7] = {0x10,0x30,0x70,0xF0,0x70,0x30,0x10};
+  static const uint8_t lt[4]   = {0x18,0x3C,0x7E,0xFF};
+  // only draw the up/down arrows where nothing else is drawn (avoids marking the model name)
+  uint8_t occTop = 0, occBot = 0;
+  for (uint8_t i = 0; i < 7; i++) { occTop |= displayBuf[60 + i]; occBot |= displayBuf[7 * LCD_W + 60 + i] & 0xF0; }
+  for (uint8_t i = 0; i < 7; i++) {
+    if (!occTop) displayBuf[60 + i] = up[i];
+    if (!occBot) displayBuf[7 * LCD_W + 60 + i] = down[i];
+  }
+  uint8_t occL = 0, occR = 0;
+  for (uint8_t i = 0; i < 4; i++) { occL |= displayBuf[3 * LCD_W + i]; occR |= displayBuf[3 * LCD_W + 127 - i]; }
+  for (uint8_t i = 0; i < 4; i++) {
+    if (!occL) displayBuf[3 * LCD_W + i] = lt[i];
+    if (!occR) displayBuf[3 * LCD_W + 127 - i] = lt[i];
+  }
+}
+#endif
+
+#if defined(PCBI6S)
+void i6sKbdDraw();
+#endif
+
 void lcdRefresh() {
+#if defined(PCBI6S)
+  i6sKbdDraw();
+  i6sArrows();
+#endif
   uint8_t *p = displayBuf;
   int page = 0xB0;
   do {
