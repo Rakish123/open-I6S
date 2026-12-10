@@ -50,6 +50,7 @@ jobs:
 
       - name: Build
         run: |
+          set -o pipefail
           cd /tmp/build
           make firmware -j4 2>&1 | tee build.log
           grep -E "Flash used|RAM used" build.log || true
