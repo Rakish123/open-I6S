@@ -1,0 +1,73 @@
+name: Build OpenI6S
+
+# Builds the FS-i6S firmware with the official GNU arm-none-eabi-gcc toolchain
+# and prints the real flash/RAM usage. Run it from the Actions tab (Run workflow).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'radio/**'
+      - '.github/workflows/build-i6s.yml'
+
+jobs:
+  build:
+    name: build-${{ matrix.name }}
+    runs-on: ubuntu-latest
+    container:
+      image: ajjjjjjjj/opentx-docker-i6x:1.5.0
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: current
+            flight_modes: "OFF"
+          - name: flight-modes
+            flight_modes: "ON"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          mkdir -p /tmp/build && cd /tmp/build
+          cmake \
+            -DPCB=I6X -DI6S=YES \
+            -DHELI=NO -DDFPLAYER=NO -DPCBI6X_INAV=NO \
+            -DMULTIMODULE=NO -DCROSSFIRE=YES \
+            -DGVARS=NO -DLUA=NO -DLUA_COMPILER=NO \
+            -DDISABLE_COMPANION=YES \
+            -DUSB_MSD=YES -DUSB_SERIAL=OFF \
+            -DPCBI6X_ELRS=YES -DCRSF_PIN_SWD=ON \
+            -DSBUS_TRAINER=NO \
+            -DFLIGHT_MODES=${{ matrix.flight_modes }} \
+            -DTIMERS=3 -DPPM_CENTER_ADJUSTABLE=ON \
+            -DAUTOSOURCE=ON -DAUTOSWITCH=ON \
+            -DSTICK_DEAD_ZONE=ON -DOVERRIDE_CHANNEL_FUNCTION=ON \
+            -DTRANSLATIONS=EN -DDEFAULT_TEMPLATE_SETUP=21 \
+            "${GITHUB_WORKSPACE}"
+
+      - name: Build
+        run: |
+          cd /tmp/build
+          make firmware -j4 2>&1 | tee build.log
+          grep -E "Flash used|RAM used" build.log || true
+          arm-none-eabi-size firmware.elf || true
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### OpenI6S build: ${{ matrix.name }}"
+            grep -E "Flash used|RAM used" /tmp/build/build.log || echo "no size line (build failed?)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenI6S-${{ matrix.name }}
+          path: |
+            /tmp/build/firmware.bin
+            /tmp/build/build.log
+          if-no-files-found: warn
