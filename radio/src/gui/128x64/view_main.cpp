@@ -518,7 +518,11 @@ void menuMainView(event_t event)
     displayVoltageOrAlarm();
 
     // Timer 1
+#if defined(PCBI6S)
+    drawTimerWithMode(123, 4, 0, RIGHT);   // i6s: small, top-right (flight mode name uses the clock row)
+#else
     drawTimerWithMode(125, 2 * FH, 0, RIGHT | DBLSIZE);
+#endif
 
     // Trims sliders
     displayTrims(mode);
