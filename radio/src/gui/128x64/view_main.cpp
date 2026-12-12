@@ -110,6 +110,10 @@ void doMainScreenGraphics()
   drawPotsBars();
 }
 
+#if defined(PCBI6S)
+bool i6sTrimSelActive(uint8_t p);
+#endif
+
 void displayTrims(uint8_t phase)
 {
 #if defined(PCBI6S)
@@ -127,6 +131,11 @@ void displayTrims(uint8_t phase)
     uint8_t stickIndex = CONVERT_MODE(i);
     coord_t xm = x[stickIndex];
     uint8_t att = ROUND;
+    LcdFlags fillFlag = ERASE;
+#if defined(PCBI6S)
+    // selected touch trim: its marker blinks (filled / empty)
+    if (i6sTrimSelActive(stickIndex) && ((get_tmr10ms() / 30) & 1)) fillFlag = FORCE;
+#endif
     int16_t val = getTrimValue(phase, i);
 
     int16_t dir = val;
@@ -150,7 +159,7 @@ void displayTrims(uint8_t phase)
         lcdDrawSolidVerticalLine(xm+1, ym-1,  3);
       }
       ym -= val;
-      lcdDrawFilledRect(xm-3, ym-3, 7, 7, SOLID, att|ERASE);
+      lcdDrawFilledRect(xm-3, ym-3, 7, 7, SOLID, att|fillFlag);
       if (dir >= 0) {
         lcdDrawSolidHorizontalLine(xm-1, ym-1,  3);
       }
@@ -172,7 +181,7 @@ void displayTrims(uint8_t phase)
       lcdDrawSolidHorizontalLine(xm-1, ym-1,  3);
       lcdDrawSolidHorizontalLine(xm-1, ym+1,  3);
       xm += val;
-      lcdDrawFilledRect(xm-3, ym-3, 7, 7, SOLID, att|ERASE);
+      lcdDrawFilledRect(xm-3, ym-3, 7, 7, SOLID, att|fillFlag);
       if (dir >= 0) {
         lcdDrawSolidVerticalLine(xm+1, ym-1,  3);
       }
