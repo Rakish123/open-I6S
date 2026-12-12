@@ -68,8 +68,12 @@ static inline bool tpKbd()  { return tpFresh(i6sKbdTick, 20); }
 
 // select-then-adjust: a first tap on a trim bar only selects it (shown blinking); for 3 s after the
 // last touch, taps on that bar's area change the trim. Any other touch, or 3 s of nothing, deselects.
-#define TP_TRIMSEL_TICKS 300
+#define TP_TRIMSEL_TICKS 300     // selected trim stays editable for 3 s after the last touch
+#define TP_DTAP_TICKS    40      // two taps within 0.4 s on the centre of the main screen open the pop-up
+#define TP_TRIMARM_TICKS 200     // hold a trim bar ~2 s to select it
 static volatile int8_t i6sTrimSel = -1;
+static bool dtapPending = false;
+static uint16_t dtapTime;
 static volatile uint16_t trimSelUntil;
 
 bool i6sTrimSelActive(uint8_t p)
@@ -258,6 +262,7 @@ void touchPoll()
   static int16_t x0, y0, xl, yl;
   static uint8_t heldTicks = 0;
   static bool longFired = false;
+  static bool trimArmed = false;
 
   tpBurst();
   if (warmup < TP_WARMUP_TICKS) { warmup++; return; }
@@ -282,6 +287,7 @@ void touchPoll()
       maxFingers = 0;
       heldTicks = 0;
       longFired = false;
+      trimArmed = false;
       x0 = x;
       y0 = y;
     }
@@ -309,11 +315,16 @@ void touchPoll()
         else {
           if (tk >= 0) {
             if (i6sTrimSelActive((tk - TRM_LH_DWN) >> 1)) {
-              tpTrim(tk);                              // hold on the selected trim bar = auto-repeat trim
-              trimSelUntil = (uint16_t)get_tmr10ms() + TP_TRIMSEL_TICKS;
+              if (!trimArmed) {
+                tpTrim(tk);                            // hold on the selected trim bar = auto-repeat trim
+                trimSelUntil = (uint16_t)get_tmr10ms() + TP_TRIMSEL_TICKS;
+              }
             }
             else {
-              return;                                  // not selected: release will select it
+              if (heldTicks < TP_TRIMARM_TICKS) return;  // keep holding to select
+              tpTrimSelect((tk - TRM_LH_DWN) >> 1);      // held long enough: select, then edit for 3 s
+              i6sTouchBeep = 1;
+              trimArmed = true;
             }
           }
           else {
@@ -360,21 +371,32 @@ void touchPoll()
     int16_t row = x0 >> 1;
     int8_t tk = tpTrimKey(col, row);
     if (tk < 0) i6sTrimSel = -1;
+    if (!(tk < 0 && row >= 16 && row < 48 && col >= 40 && col < 88)) dtapPending = false;
     if (tpKbd() && row >= 20)  tpKbdTap(col, row);
     else if (tk >= 0) {
       if (i6sTrimSelActive((tk - TRM_LH_DWN) >> 1)) {
         tpTrim(tk);
         trimSelUntil = (uint16_t)get_tmr10ms() + TP_TRIMSEL_TICKS;
       }
-      else {
-        tpTrimSelect((tk - TRM_LH_DWN) >> 1);
-        i6sTouchBeep = 1;
-      }
+      // else: a short tap on an unselected trim bar does nothing (hold it to select)
     }
     else if (row < 16)   tpPressKey(KEY_UP);
     else if (row >= 48)  tpPressKey(KEY_DOWN);
     else if (col < 40)   tpPressKey(KEY_EXIT);
     else if (col >= 88)  tpPressKey(KEY_RIGHT);
+    else if (tpMain()) {
+      // main screen: the centre needs a double tap (a single tap does nothing)
+      uint16_t now = (uint16_t)get_tmr10ms();
+      if (dtapPending && (uint16_t)(now - dtapTime) <= TP_DTAP_TICKS) {
+        dtapPending = false;
+        tpPressKey(KEY_ENTER);
+        i6sTouchBeep = 1;
+      }
+      else {
+        dtapPending = true;
+        dtapTime = now;
+      }
+    }
     else { tpPressKey(KEY_ENTER); i6sTouchBeep = 1; }
   }
 }
