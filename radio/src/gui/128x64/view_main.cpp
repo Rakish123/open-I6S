@@ -133,8 +133,8 @@ void displayTrims(uint8_t phase)
     uint8_t att = ROUND;
     LcdFlags fillFlag = ERASE;
 #if defined(PCBI6S)
-    // selected touch trim: its marker blinks (filled / empty)
-    if (i6sTrimSelActive(stickIndex) && ((get_tmr10ms() / 30) & 1)) fillFlag = FORCE;
+    // selected touch trim: its marker is drawn solid black (steady, no blinking)
+    if (i6sTrimSelActive(stickIndex)) fillFlag = FORCE;
 #endif
     int16_t val = getTrimValue(phase, i);
 
