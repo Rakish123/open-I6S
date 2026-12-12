@@ -66,6 +66,26 @@ static bool tpFresh(volatile uint16_t &t, uint8_t win) { uint16_t v = t; if (!(v
 static inline bool tpMain() { return tpFresh(i6sMainTick, 30); }
 static inline bool tpKbd()  { return tpFresh(i6sKbdTick, 20); }
 
+// select-then-adjust: a first tap on a trim bar only selects it (shown blinking); for 3 s after the
+// last touch, taps on that bar's area change the trim. Any other touch, or 3 s of nothing, deselects.
+#define TP_TRIMSEL_TICKS 300
+static volatile int8_t i6sTrimSel = -1;
+static volatile uint16_t trimSelUntil;
+
+bool i6sTrimSelActive(uint8_t p)
+{
+  if (i6sTrimSel != (int8_t)p) return false;
+  if ((int16_t)((uint16_t)get_tmr10ms() - trimSelUntil) < 0) return true;
+  i6sTrimSel = -1;
+  return false;
+}
+
+static void tpTrimSelect(int8_t p)
+{
+  i6sTrimSel = p;
+  trimSelUntil = (uint16_t)get_tmr10ms() + TP_TRIMSEL_TICKS;
+}
+
 static void tpTrim(int8_t k)
 {
   touchTrimBits = (1u << k);
@@ -84,6 +104,11 @@ static int8_t tpTrimKey(int16_t col, int16_t row)
     if (col >= 2 && col <= 48)   return TRM_LH_DWN + (col >= 25);
     if (col >= 79 && col <= 125) return TRM_RH_DWN + (col >= 102);
   }
+  // a selected bar gets a much larger touch area, so it is easy to hit
+  if (i6sTrimSelActive(1) && col <= 32 && row >= 8 && row <= 55)    return TRM_LV_DWN + (row < 31);
+  if (i6sTrimSelActive(2) && col >= 95 && row >= 8 && row <= 55)    return TRM_RV_DWN + (row < 31);
+  if (i6sTrimSelActive(0) && row >= 44 && col <= 63)                return TRM_LH_DWN + (col >= 25);
+  if (i6sTrimSelActive(3) && row >= 44 && col >= 64)                return TRM_RH_DWN + (col >= 102);
   return -1;
 }
 
@@ -283,7 +308,13 @@ void touchPoll()
         }
         else {
           if (tk >= 0) {
-            tpTrim(tk);                                // hold on a trim bar = auto-repeat trim
+            if (i6sTrimSelActive((tk - TRM_LH_DWN) >> 1)) {
+              tpTrim(tk);                              // hold on the selected trim bar = auto-repeat trim
+              trimSelUntil = (uint16_t)get_tmr10ms() + TP_TRIMSEL_TICKS;
+            }
+            else {
+              return;                                  // not selected: release will select it
+            }
           }
           else {
             uint8_t k = (row < 16) ? KEY_UP : (row >= 48) ? KEY_DOWN : (col < 40) ? KEY_EXIT : (col >= 88) ? KEY_RIGHT : KEY_ENTER;
@@ -312,12 +343,15 @@ void touchPoll()
   int16_t ay = dy < 0 ? -dy : dy;
 
   if (maxFingers >= 2) {
+    i6sTrimSel = -1;
     tpPressKey(KEY_EXIT);
   }
   else if (ax >= TP_SWIPE_X && ax >= ay) {
+    i6sTrimSel = -1;
     tpPressKey(dx > 0 ? KEY_RIGHT : KEY_EXIT);
   }
   else if (ay >= TP_SWIPE_Y) {
+    i6sTrimSel = -1;
     tpPressKey(dy > 0 ? KEY_DOWN : KEY_UP);
   }
   else {
@@ -325,8 +359,18 @@ void touchPoll()
     int16_t col = (255 - y0) >> 1;
     int16_t row = x0 >> 1;
     int8_t tk = tpTrimKey(col, row);
+    if (tk < 0) i6sTrimSel = -1;
     if (tpKbd() && row >= 20)  tpKbdTap(col, row);
-    else if (tk >= 0)    tpTrim(tk);
+    else if (tk >= 0) {
+      if (i6sTrimSelActive((tk - TRM_LH_DWN) >> 1)) {
+        tpTrim(tk);
+        trimSelUntil = (uint16_t)get_tmr10ms() + TP_TRIMSEL_TICKS;
+      }
+      else {
+        tpTrimSelect((tk - TRM_LH_DWN) >> 1);
+        i6sTouchBeep = 1;
+      }
+    }
     else if (row < 16)   tpPressKey(KEY_UP);
     else if (row >= 48)  tpPressKey(KEY_DOWN);
     else if (col < 40)   tpPressKey(KEY_EXIT);
